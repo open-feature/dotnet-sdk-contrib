@@ -5,6 +5,7 @@ The flagd Flag provider allows you to connect to your flagd instance.
 ## Requirements
 
 - open-feature/dotnet-sdk v2.0.0 > v3.0.0
+- see [flagd .NET Core requirements](../OpenFeature.Providers.Flagd.Core/README.md#requirements) for JSON Logic dependency constraints
 
 ## Install dependencies
 
@@ -43,6 +44,11 @@ paket add OpenFeature.Providers.Flagd
 // Install OpenFeature.Providers.Flagd as a Cake Tool
 #tool nuget:?package=OpenFeature.Providers.Flagd
 ```
+
+The in-process flag evaluation engine used by the `IN_PROCESS` and `FILE` resolvers is published separately as
+[OpenFeature.Providers.Flagd.Core](https://www.nuget.org/packages/OpenFeature.Providers.Flagd.Core). It is installed
+automatically as a dependency of this package. You only need to reference it directly to build your own
+flagd-compatible provider.
 
 ## Using the flagd Provider with the OpenFeature SDK
 

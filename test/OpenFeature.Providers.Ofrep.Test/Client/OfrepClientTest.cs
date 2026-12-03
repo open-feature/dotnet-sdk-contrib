@@ -104,6 +104,47 @@ public class OfrepClientTest : IDisposable
 
     #region EvaluateFlag Tests
 
+    [Theory]
+    [InlineData("https://api.example.com", "https://api.example.com/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("https://api.example.com/", "https://api.example.com/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("https://api.example.com/my-service", "https://api.example.com/my-service/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("https://api.example.com/my-service/", "https://api.example.com/my-service/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("https://api.example.com/gateway/my-service", "https://api.example.com/gateway/my-service/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("https://api.example.com/gateway/my-service/", "https://api.example.com/gateway/my-service/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("http://localhost:8080/service%20name", "http://localhost:8080/service%20name/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    [InlineData("https://api.example.com/my-service?query=value#fragment", "https://api.example.com/my-service/ofrep/v1/evaluate/flags/flag%2Fwith%20spaces")]
+    public async Task EvaluateFlag_WithBaseUrl_ShouldPreserveBasePath(string baseUrl, string expectedUrl)
+    {
+        const string flagKey = "flag/with spaces";
+        this._mockHandler.SetupResponse(HttpStatusCode.OK, "{\"value\":true}");
+        using var client = new OfrepClient(new OfrepOptions(baseUrl), this._mockHandler, this._mockLogger);
+
+        var result = await client.EvaluateFlag(flagKey, false, EvaluationContext.Empty);
+
+        Assert.True(result.Value);
+        var request = Assert.Single(this._mockHandler.Requests);
+        Assert.Equal(expectedUrl, request.RequestUri?.AbsoluteUri);
+        Assert.Equal(HttpMethod.Post, request.Method);
+    }
+
+    [Theory]
+    [InlineData("https://api.example.com", "https://api.example.com/ofrep/v1/evaluate/flags/test-flag")]
+    [InlineData("https://api.example.com/", "https://api.example.com/ofrep/v1/evaluate/flags/test-flag")]
+    [InlineData("https://api.example.com/gateway/my-service", "https://api.example.com/gateway/my-service/ofrep/v1/evaluate/flags/test-flag")]
+    [InlineData("https://api.example.com/gateway/my-service/", "https://api.example.com/gateway/my-service/ofrep/v1/evaluate/flags/test-flag")]
+    public async Task EvaluateFlag_WithProvidedHttpClient_ShouldPreserveBasePath(string baseUrl, string expectedUrl)
+    {
+        this._mockHandler.SetupResponse(HttpStatusCode.OK, "{\"value\":true}");
+        using var httpClient = new HttpClient(this._mockHandler) { BaseAddress = new Uri(baseUrl) };
+        using var client = new OfrepClient(httpClient, this._mockLogger);
+
+        var result = await client.EvaluateFlag("test-flag", false, EvaluationContext.Empty);
+
+        Assert.True(result.Value);
+        var request = Assert.Single(this._mockHandler.Requests);
+        Assert.Equal(expectedUrl, request.RequestUri?.AbsoluteUri);
+    }
+
     [Fact]
     public async Task EvaluateFlag_WithValidRequest_ShouldReturnSuccessResponse()
     {
@@ -450,6 +491,60 @@ public class OfrepClientTest : IDisposable
         Assert.Contains("count", requestContent);
     }
 
+    [Fact]
+    public async Task EvaluateFlag_WithStructureListAndDateContext_ShouldSerializeCorrectly()
+    {
+        // Arrange
+        const string flagKey = "rich-context-flag";
+        const string defaultValue = "default";
+
+        var richContext = EvaluationContext.Builder()
+            .Set("userId", "user123")
+            .Set("updatedAt", new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc))
+            .Set("tags", new Value(new List<Value> { new("beta"), new("gold") }))
+            .Set("attributes", Structure.Builder()
+                .Set("tier", 3)
+                .Set("loyal", true)
+                .Build())
+            .Build();
+
+        var expectedResponse = new OfrepResponse<string>(flagKey, "success");
+        this._mockHandler.SetupResponse(HttpStatusCode.OK,
+            JsonSerializer.Serialize(expectedResponse, this._jsonSerializerCamelCase));
+
+        using var client = new OfrepClient(this._configuration, this._mockHandler, this._mockLogger);
+
+        // Act
+        var result = await client.EvaluateFlag(flagKey, defaultValue, richContext);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(expectedResponse.Value, result.Value);
+        Assert.Single(this._mockHandler.Requests); // request was sent; no NotSupportedException fallback
+
+        var request = this._mockHandler.Requests[0];
+        var requestContent = await request.Content!.ReadAsStringAsync();
+        var requestBody = JsonSerializer.Deserialize<JsonElement>(requestContent);
+        Assert.True(requestBody.TryGetProperty("context", out var contextElement));
+
+        Assert.True(contextElement.TryGetProperty("userId", out var userIdElement));
+        Assert.Equal("user123", userIdElement.GetString());
+
+        Assert.True(contextElement.TryGetProperty("updatedAt", out var updatedAtElement));
+        Assert.Equal("2024-01-02T03:04:05Z", updatedAtElement.GetString());
+
+        Assert.True(contextElement.TryGetProperty("tags", out var tagsElement));
+        Assert.Equal(JsonValueKind.Array, tagsElement.ValueKind);
+        Assert.Equal(new[] { "beta", "gold" }, tagsElement.EnumerateArray().Select(e => e.GetString()));
+
+        Assert.True(contextElement.TryGetProperty("attributes", out var attributesElement));
+        Assert.Equal(JsonValueKind.Object, attributesElement.ValueKind);
+        Assert.True(attributesElement.TryGetProperty("tier", out var tierElement));
+        Assert.Equal(3, tierElement.GetInt32());
+        Assert.True(attributesElement.TryGetProperty("loyal", out var loyalElement));
+        Assert.True(loyalElement.GetBoolean());
+    }
+
     [Theory]
     [InlineData("flag-with-special-chars-!@#", "flag-with-special-chars-%21%40%23")]
     [InlineData("flag with spaces", "flag%20with%20spaces")]
@@ -635,10 +730,10 @@ public class OfrepClientTest : IDisposable
     {
         // Arrange
         const string flagKey = "object-flag";
-        var defaultValue = new { test = "default" };
-        var expectedValue = new { name = "test", value = 123, enabled = true };
+        var expectedValue = new SampleObject { Name = "test", Value = 123, Enabled = true };
 
-        var expectedResponse = new OfrepResponse<object>(flagKey, expectedValue) { Reason = "DISABLED" };
+        var jsonElementValue = JsonSerializer.SerializeToElement(expectedValue, this._jsonSerializerCamelCase);
+        var expectedResponse = new OfrepResponse<JsonElement?>(flagKey, jsonElementValue) { Reason = "DISABLED" };
 
         this._mockHandler.SetupResponse(HttpStatusCode.OK,
             JsonSerializer.Serialize(expectedResponse, this._jsonSerializerCamelCase));
@@ -646,11 +741,16 @@ public class OfrepClientTest : IDisposable
         using var client = new OfrepClient(this._configuration, this._mockHandler, this._mockLogger);
 
         // Act
-        var result = await client.EvaluateFlag(flagKey, defaultValue, EvaluationContext.Empty);
+        var result = await client.EvaluateFlag<JsonElement?>(flagKey, null, EvaluationContext.Empty);
 
         // Assert
         Assert.NotNull(result);
         Assert.NotNull(result.Value);
+        var actualValue = result.Value.Value.Deserialize<SampleObject>(this._jsonSerializerCamelCase);
+        Assert.NotNull(actualValue);
+        Assert.Equal(expectedValue.Name, actualValue.Name);
+        Assert.Equal(expectedValue.Value, actualValue.Value);
+        Assert.Equal(expectedValue.Enabled, actualValue.Enabled);
         Assert.Equal("DISABLED", result.Reason);
     }
 
@@ -702,6 +802,15 @@ public class OfrepClientTest : IDisposable
         Assert.Equal("provider_not_ready", result.ErrorCode);
         Assert.Equal("ERROR", result.Reason);
         Assert.Equal("Unauthorized access to flag evaluation.", result.ErrorMessage);
+    }
+
+    private sealed class SampleObject
+    {
+        public string Name { get; init; } = string.Empty;
+
+        public int Value { get; init; }
+
+        public bool Enabled { get; init; }
     }
 
     [Fact]
@@ -765,6 +874,69 @@ public class OfrepClientTest : IDisposable
         Assert.Equal("invalid_context", result.ErrorCode);
         Assert.Equal("ERROR", result.Reason);
         Assert.Equal("Invalid evaluation context provided", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task EvaluateFlag_WithOkResponseAndMismatchedValueType_ShouldReturnParseError()
+    {
+        // Arrange
+        const string flagKey = "ok-mismatched-value-flag";
+        const bool defaultValue = false;
+
+        var response = new
+        {
+            key = flagKey,
+            value = "not-a-bool",
+            reason = "TARGETING_MATCH",
+            variant = "on"
+        };
+
+        this._mockHandler.SetupResponse(HttpStatusCode.OK,
+            JsonSerializer.Serialize(response, this._jsonSerializerCamelCase));
+
+        using var client = new OfrepClient(this._configuration, this._mockHandler, this._mockLogger);
+
+        // Act
+        var result = await client.EvaluateFlag(flagKey, defaultValue, EvaluationContext.Empty);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(defaultValue, result.Value);
+        Assert.Equal("parse_error", result.ErrorCode);
+        Assert.Equal("ERROR", result.Reason);
+        Assert.Equal("Failed to parse flag value.", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task EvaluateFlag_WithBadRequestResponseAndMismatchedValueType_ShouldPreserveServerErrorWithDefaultValue()
+    {
+        // Arrange
+        const string flagKey = "bad-request-mismatched-value-flag";
+        const int defaultValue = 0;
+
+        var errorResponse = new
+        {
+            key = flagKey,
+            errorCode = "INVALID_CONTEXT",
+            errorDetails = "missing targeting key",
+            value = "not-an-int",
+            reason = "ERROR"
+        };
+
+        this._mockHandler.SetupResponse(HttpStatusCode.BadRequest,
+            JsonSerializer.Serialize(errorResponse, this._jsonSerializerCamelCase));
+
+        using var client = new OfrepClient(this._configuration, this._mockHandler, this._mockLogger);
+
+        // Act
+        var result = await client.EvaluateFlag(flagKey, defaultValue, EvaluationContext.Empty);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(defaultValue, result.Value);
+        Assert.Equal("INVALID_CONTEXT", result.ErrorCode);
+        Assert.Equal("ERROR", result.Reason);
+        Assert.Contains("missing targeting key", result.ErrorMessage);
     }
 
     #endregion

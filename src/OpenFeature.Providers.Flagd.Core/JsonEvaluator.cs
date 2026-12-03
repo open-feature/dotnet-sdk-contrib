@@ -8,13 +8,15 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Json.Logic;
 using Json.More;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OpenFeature.Constant;
 using OpenFeature.Error;
 using OpenFeature.Model;
-using OpenFeature.Providers.Flagd.Resolver.InProcess.CustomEvaluators;
+using OpenFeature.Providers.Flagd.Core.CustomEvaluators;
 using EvaluationContext = OpenFeature.Model.EvaluationContext;
 
-namespace OpenFeature.Providers.Flagd.Resolver.InProcess;
+namespace OpenFeature.Providers.Flagd.Core;
 
 internal class FlagConfiguration
 {
@@ -49,24 +51,39 @@ internal enum FlagConfigurationUpdateType
 
 internal class JsonEvaluator
 {
-    private Dictionary<string, FlagConfiguration> _flags = new Dictionary<string, FlagConfiguration>();
-
-    public IReadOnlyDictionary<string, FlagConfiguration> Flags { get => _flags; }
-
-    private Dictionary<string, JsonElement> _flagSetMetadata = new Dictionary<string, JsonElement>();
-
-    private string _selector;
-    private readonly IJsonSchemaValidator _schemaValidator;
-
-    internal JsonEvaluator(string selector, IJsonSchemaValidator schemaValidator)
+    // Flags and flag-set metadata are published together as one immutable snapshot, so a resolution running
+    // concurrently with Sync always sees a single, consistent configuration without taking a lock.
+    private sealed class FlagState
     {
-        _selector = selector;
+        internal static readonly FlagState Empty = new FlagState(
+            new Dictionary<string, FlagConfiguration>(), new Dictionary<string, JsonElement>());
+
+        internal FlagState(Dictionary<string, FlagConfiguration> flags, Dictionary<string, JsonElement> metadata)
+        {
+            Flags = flags;
+            Metadata = metadata;
+        }
+
+        internal Dictionary<string, FlagConfiguration> Flags { get; }
+        internal Dictionary<string, JsonElement> Metadata { get; }
+    }
+
+    private volatile FlagState _state = FlagState.Empty;
+
+    public IReadOnlyDictionary<string, FlagConfiguration> Flags { get => _state.Flags; }
+
+    private readonly IJsonSchemaValidator _schemaValidator;
+    private readonly ILogger _logger;
+
+    internal JsonEvaluator(IJsonSchemaValidator schemaValidator, ILogger logger = null)
+    {
         _schemaValidator = schemaValidator;
+        _logger = logger ?? NullLogger.Instance;
 
         RuleRegistry.AddRule("starts_with", new StartsWithRule());
         RuleRegistry.AddRule("ends_with", new EndsWithRule());
         RuleRegistry.AddRule("sem_ver", new SemVerRule());
-        RuleRegistry.AddRule("fractional", new FractionalEvaluator());
+        RuleRegistry.AddRule("fractional", new FractionalEvaluator(_logger));
         RuleRegistry.AddRule("$ref", new UnresolvedRefRule());
     }
 
@@ -75,6 +92,19 @@ internal class JsonEvaluator
         _schemaValidator.Validate(flagConfigurations);
 
         var parsed = JsonSerializer.Deserialize<FlagSyncData>(flagConfigurations);
+        if (parsed?.Flags == null)
+        {
+            throw new ParseErrorException("Flag configuration does not contain a 'flags' object");
+        }
+
+        foreach (var flag in parsed.Flags)
+        {
+            if (flag.Value == null)
+            {
+                throw new ParseErrorException("Flag configuration for key " + flag.Key + " is null");
+            }
+        }
+
         var transformed = JsonSerializer.Serialize(parsed);
         // replace evaluators
         if (parsed.Evaluators != null && parsed.Evaluators.Count > 0)
@@ -152,43 +182,99 @@ internal class JsonEvaluator
                       " is of unknown type");
     }
 
-    internal void Sync(FlagConfigurationUpdateType updateType, string flagConfigurations)
+    /// <summary>
+    /// Applies the given configuration. Parsing and validation happen before any state is touched, so a
+    /// failure leaves the previously loaded flags and metadata intact.
+    /// </summary>
+    /// <returns>The keys of flags that were added, removed or whose definition changed.</returns>
+    internal IReadOnlyList<string> Sync(FlagConfigurationUpdateType updateType, string flagConfigurations)
     {
         var flagConfigsMap = Parse(flagConfigurations);
+
+        var current = _state;
+        var newFlags = new Dictionary<string, FlagConfiguration>(current.Flags);
+        var newMetadata = new Dictionary<string, JsonElement>(current.Metadata);
 
         switch (updateType)
         {
             case FlagConfigurationUpdateType.ALL:
-                _flags = flagConfigsMap.Flags;
-                _flagSetMetadata = flagConfigsMap.Metadata;
+                newFlags = flagConfigsMap.Flags;
+                newMetadata = flagConfigsMap.Metadata;
 
                 break;
             case FlagConfigurationUpdateType.ADD:
             case FlagConfigurationUpdateType.UPDATE:
                 foreach (var keyAndValue in flagConfigsMap.Flags)
                 {
-                    _flags[keyAndValue.Key] = keyAndValue.Value;
+                    newFlags[keyAndValue.Key] = keyAndValue.Value;
                 }
 
                 foreach (var metadata in flagConfigsMap.Metadata)
                 {
-                    _flagSetMetadata[metadata.Key] = metadata.Value;
+                    newMetadata[metadata.Key] = metadata.Value;
                 }
 
                 break;
             case FlagConfigurationUpdateType.DELETE:
                 foreach (var keyAndValue in flagConfigsMap.Flags)
                 {
-                    _flags.Remove(keyAndValue.Key);
+                    newFlags.Remove(keyAndValue.Key);
                 }
 
                 foreach (var keyValuePair in flagConfigsMap.Metadata)
                 {
-                    _flagSetMetadata.Remove(keyValuePair.Key);
+                    newMetadata.Remove(keyValuePair.Key);
                 }
 
                 break;
         }
+
+        // flag-set metadata is merged into every flag's resolved metadata, so changing it changes every flag
+        var flagSetMetadataChanged =
+            JsonSerializer.Serialize(current.Metadata) != JsonSerializer.Serialize(newMetadata);
+        var changedKeys = GetChangedKeys(current.Flags, newFlags, flagSetMetadataChanged);
+
+        _state = new FlagState(newFlags, newMetadata);
+
+        return changedKeys;
+    }
+
+    /// <summary>
+    /// The flag-set level metadata of the currently loaded configuration.
+    /// </summary>
+    internal IReadOnlyDictionary<string, object> GetFlagSetMetadata()
+    {
+        return _state.Metadata.ToDictionary(
+            entry => entry.Key,
+            entry => ExtractMetadataValue(entry.Key, entry.Value));
+    }
+
+    private static List<string> GetChangedKeys(
+        IReadOnlyDictionary<string, FlagConfiguration> oldFlags,
+        IReadOnlyDictionary<string, FlagConfiguration> newFlags,
+        bool allChanged)
+    {
+        var changed = new List<string>();
+
+        foreach (var keyAndValue in newFlags)
+        {
+            if (allChanged
+                || !oldFlags.TryGetValue(keyAndValue.Key, out var oldFlag)
+                || JsonSerializer.Serialize(oldFlag) != JsonSerializer.Serialize(keyAndValue.Value))
+            {
+                changed.Add(keyAndValue.Key);
+            }
+        }
+
+        foreach (var key in oldFlags.Keys)
+        {
+            if (!newFlags.ContainsKey(key))
+            {
+                changed.Add(key);
+            }
+        }
+
+        return changed;
     }
 
     public ResolutionDetails<bool> ResolveBooleanValueAsync(string flagKey, bool defaultValue,
@@ -226,7 +312,8 @@ internal class JsonEvaluator
     {
         // check if we find the flag key
         var reason = Reason.Static;
-        if (_flags.TryGetValue(flagKey, out var flagConfiguration))
+        var state = _state;
+        if (state.Flags.TryGetValue(flagKey, out var flagConfiguration))
         {
             if ("DISABLED" == flagConfiguration.State)
             {
@@ -237,7 +324,7 @@ internal class JsonEvaluator
                 );
             }
 
-            Dictionary<string, object> combinedMetadata = _flagSetMetadata.ToDictionary(
+            Dictionary<string, object> combinedMetadata = state.Metadata.ToDictionary(
                 entry => entry.Key,
                 entry => ExtractMetadataValue(entry.Key, entry.Value));
 
@@ -406,7 +493,7 @@ internal class JsonEvaluator
 
             if (foundVariantValue.ValueKind == JsonValueKind.Object || foundVariantValue.ValueKind == JsonValueKind.Array)
             {
-                var converted = ConvertJsonObjectToOpenFeatureValue(foundVariantValue.AsNode().AsObject());
+                var converted = ConvertJsonNodeToOpenFeatureValue(foundVariantValue.AsNode());
                 if (converted is T castValue)
                 {
                     return castValue;
@@ -430,47 +517,68 @@ internal class JsonEvaluator
 
         foreach (var kvp in dictionary)
         {
-            expandoDict.Add(kvp.Key,
-                kvp.Value.IsStructure
-                    ? ConvertToDynamicObject(kvp.Value.AsStructure.AsDictionary())
-                    : kvp.Value.AsObject);
+            expandoDict.Add(kvp.Key, ConvertValue(kvp.Value));
         }
 
         return expandoObject;
     }
 
-    static Value ConvertJsonObjectToOpenFeatureValue(JsonObject jsonValue)
+    static object ConvertValue(Value value)
     {
-        var result = new Dictionary<string, Value>();
-
-        foreach (var property in jsonValue.AsEnumerable())
+        if (value == null || value.IsNull)
         {
-            switch (property.Value.GetValueKind())
-            {
-                case JsonValueKind.String:
-                    result.Add(property.Key, new Value((string)property.Value));
-                    break;
-
-                case JsonValueKind.Number:
-                    result.Add(property.Key, new Value((long)property.Value));
-                    break;
-
-                case JsonValueKind.True:
-                case JsonValueKind.False:
-                    result.Add(property.Key, new Value((bool)property.Value));
-                    break;
-
-                case JsonValueKind.Object:
-                case JsonValueKind.Array:
-                    result.Add(property.Key, ConvertJsonObjectToOpenFeatureValue(property.Value.AsObject()));
-                    break;
-
-                default:
-                    // Handle unknown data type or throw an exception
-                    throw new InvalidOperationException($"Unsupported data type: {property.Value.GetType()}");
-            }
+            return null;
         }
 
-        return new Value(new Structure(result));
+        if (value.IsStructure)
+        {
+            return ConvertToDynamicObject(value.AsStructure.AsDictionary());
+        }
+
+        if (value.IsList)
+        {
+            return value.AsList.Select(ConvertValue).ToList();
+        }
+
+        return value.AsObject;
+    }
+
+    static Value ConvertJsonNodeToOpenFeatureValue(JsonNode jsonValue)
+    {
+        if (jsonValue == null)
+        {
+            return new Value();
+        }
+
+        switch (jsonValue.GetValueKind())
+        {
+            case JsonValueKind.String:
+                return new Value((string)jsonValue);
+
+            case JsonValueKind.Number:
+                return new Value((double)jsonValue);
+
+            case JsonValueKind.True:
+            case JsonValueKind.False:
+                return new Value((bool)jsonValue);
+
+            case JsonValueKind.Null:
+                return new Value();
+
+            case JsonValueKind.Object:
+                var result = new Dictionary<string, Value>();
+                foreach (var property in jsonValue.AsObject())
+                {
+                    result.Add(property.Key, ConvertJsonNodeToOpenFeatureValue(property.Value));
+                }
+                return new Value(new Structure(result));
+
+            case JsonValueKind.Array:
+                return new Value(jsonValue.AsArray().Select(ConvertJsonNodeToOpenFeatureValue).ToList());
+
+            default:
+                // Handle unknown data type or throw an exception
+                throw new InvalidOperationException($"Unsupported data type: {jsonValue.GetType()}");
+        }
     }
 }

@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.8.2](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.8.1...OpenFeature.Providers.Flagd-v0.8.2) (2026-11-24)
+
+
+### 🐛 Bug Fixes
+
+* **flagd:** require latest flagd core ([#787](https://github.com/open-feature/dotnet-sdk-contrib/issues/787)) ([2f4be2e](https://github.com/open-feature/dotnet-sdk-contrib/commit/2f4be2e3d8891dbb8c3b15318ef26a98c0ca35b4))
+
+## [0.8.1](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.8.0...OpenFeature.Providers.Flagd-v0.8.1) (2026-11-17)
+
+
+### 🐛 Bug Fixes
+
+* **security:** require OpenFeature.Providers.Flagd.Core 2.0.2, which fixes [GHSA-8834-wpr3-74xm](https://github.com/open-feature/dotnet-sdk-contrib/security/advisories/GHSA-8834-wpr3-74xm)
+* **flagd:** report only changed flag keys in configuration change events ([#766](https://github.com/open-feature/dotnet-sdk-contrib/issues/766)) ([c4fcbbe](https://github.com/open-feature/dotnet-sdk-contrib/commit/c4fcbbed833a957b00e715a7ff6dceebe91c34ba))
+
+## [0.8.0](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.7.4...OpenFeature.Providers.Flagd-v0.8.0) (2026-10-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* bucket on any context type; (fractional re-assignment) ([#748](https://github.com/open-feature/dotnet-sdk-contrib/issues/748))
+
+### ✨ New Features
+
+* bucket on any context type; (fractional re-assignment) ([#748](https://github.com/open-feature/dotnet-sdk-contrib/issues/748)) ([dc88359](https://github.com/open-feature/dotnet-sdk-contrib/commit/dc88359c603d8c2e198ffb2c6ba193c1a4e6ad96))
+
+## [0.7.4](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.7.3...OpenFeature.Providers.Flagd-v0.7.4) (2026-10-14)
+
+
+### ✨ New Features
+
+* **flagd:** Move flagd core into discrete package to match others. ([#750](https://github.com/open-feature/dotnet-sdk-contrib/issues/750)) ([d07a33b](https://github.com/open-feature/dotnet-sdk-contrib/commit/d07a33b9f46f3969acb02b7ca6fc1cca62869806))
+
 ## [0.7.3](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.7.2...OpenFeature.Providers.Flagd-v0.7.3) (2026-09-03)
 
 

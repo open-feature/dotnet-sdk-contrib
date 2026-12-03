@@ -4,10 +4,10 @@ using NSubstitute;
 using OpenFeature.Constant;
 using OpenFeature.Error;
 using OpenFeature.Model;
-using OpenFeature.Providers.Flagd.Resolver.InProcess;
+using OpenFeature.Providers.Flagd.Core;
 using Xunit;
 
-namespace OpenFeature.Providers.Flagd.Test;
+namespace OpenFeature.Providers.Flagd.Core.Test;
 
 public class UnitTestJsonEvaluator
 {
@@ -20,7 +20,7 @@ public class UnitTestJsonEvaluator
     {
         _fixture = new Fixture();
         _mockJsonSchemaValidator = Substitute.For<IJsonSchemaValidator>();
-        _jsonEvaluator = new JsonEvaluator(_fixture.Create<string>(), _mockJsonSchemaValidator);
+        _jsonEvaluator = new JsonEvaluator(_mockJsonSchemaValidator);
     }
 
     [Fact]
@@ -242,6 +242,28 @@ public class UnitTestJsonEvaluator
         Assert.True(result.Value.AsStructure.AsDictionary()["key"].AsBoolean);
         Assert.Equal("object1", result.Variant);
         Assert.Equal(Reason.TargetingMatch, result.Reason);
+    }
+
+    [Fact]
+    public void TestJsonEvaluatorObjectFlagWithArrayNullAndFractionalValues()
+    {
+        _jsonEvaluator.Sync(FlagConfigurationUpdateType.ALL, Utils.flags);
+
+        var result = _jsonEvaluator.ResolveStructureValueAsync("complexObjectFlag", null);
+
+        var value = result.Value.AsStructure;
+        var list = value["list"].AsList;
+        Assert.Equal(5, list.Count);
+        Assert.Equal(1, list[0].AsInteger);
+        Assert.Equal("two", list[1].AsString);
+        Assert.True(list[2].AsBoolean);
+        Assert.True(list[3].IsNull);
+        Assert.Equal("v", list[4].AsStructure["k"].AsString);
+        Assert.True(value["nothing"].IsNull);
+        Assert.Equal(0.5, value["ratio"].AsDouble);
+        Assert.Equal(1.25, value["nested"].AsStructure["inner"].AsList[0].AsDouble);
+        Assert.Equal("obj1", result.Variant);
+        Assert.Equal(Reason.Static, result.Reason);
     }
 
     [Fact]
