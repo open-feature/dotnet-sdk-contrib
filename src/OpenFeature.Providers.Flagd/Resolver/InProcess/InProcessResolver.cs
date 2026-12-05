@@ -32,6 +32,7 @@ internal class InProcessResolver : Resolver
     private readonly int _maxEventStreamRetryBackoff;
     private readonly FlagdConfig _config;
     private GrpcChannel _channel;
+    private Task _latestStreamTask;
 
     public event EventHandler<FlagdProviderEvent> ProviderEvent;
 
@@ -54,6 +55,12 @@ internal class InProcessResolver : Resolver
     {
         this._client = client;
     }
+
+    // just for testing, internal but visible in tests
+    // The loop of the sync stream that the most recent Init call started, or null if none has started one yet.
+    // It completes when that stream has stopped for good, which lets a test wait for the stream of a cancelled
+    // Init to finish before asserting that it published nothing.
+    internal Task GetLatestStreamTask() => Volatile.Read(ref _latestStreamTask);
 
     public async Task Init(CancellationToken cancellationToken = default)
     {
@@ -79,6 +86,7 @@ internal class InProcessResolver : Resolver
             using var initCancelRegistration = initCancellation.Token.Register(attempt.Abandon);
             var streamToken = streamCancellation.Token;
             streamTask = Task.Run(() => HandleEvents(attempt, streamToken));
+            Volatile.Write(ref _latestStreamTask, streamTask);
             await initComplete.Task.ConfigureAwait(false);
         }
         catch

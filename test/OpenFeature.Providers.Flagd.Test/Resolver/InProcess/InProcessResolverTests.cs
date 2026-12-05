@@ -112,8 +112,7 @@ public class InProcessResolverTests
         var cancelledReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
         var retryReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
         var cancelledReadStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        // Deliberately without RunContinuationsAsynchronously, see CompleteReadInlineAsync.
-        var cancelledRead = new TaskCompletionSource<bool>();
+        var cancelledRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         cancelledReader.Current.Returns(new SyncFlagsResponse { FlagConfiguration = Utils.validFlagConfig });
         cancelledReader.MoveNext(Arg.Any<CancellationToken>()).Returns(_ =>
         {
@@ -148,13 +147,18 @@ public class InProcessResolverTests
         await Utils.WaitWithTimeoutAsync(cancelledReadStarted.Task);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(cancelledInit));
+        // Taken before the retry starts a stream of its own.
+        var cancelledStream = resolver.GetLatestStreamTask();
 
         // The retry loads its own configuration.
         await Utils.WaitWithTimeoutAsync(resolver.Init());
         await Utils.WaitWithTimeoutAsync(retryPublished.Task);
 
-        // Only now does the cancelled attempt's read complete with a response.
-        await CompleteReadInlineAsync(() => cancelledRead.SetResult(true));
+        // Only now does the cancelled attempt's read complete with a response. Its stream stops once it has
+        // handled that response, so nothing more can come from it after the wait.
+        Assert.False(cancelledStream.IsCompleted);
+        cancelledRead.SetResult(true);
+        await Utils.WaitWithTimeoutAsync(cancelledStream);
 
         Assert.Equal(new[] { "retryFlag" }, core.GetFlagKeys());
         Assert.Single(events);
@@ -167,8 +171,7 @@ public class InProcessResolverTests
         var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
         var reader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
         var readStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        // Deliberately without RunContinuationsAsynchronously, see CompleteReadInlineAsync.
-        var read = new TaskCompletionSource<bool>();
+        var read = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         reader.MoveNext(Arg.Any<CancellationToken>()).Returns(_ =>
         {
             readStarted.TrySetResult(true);
@@ -186,9 +189,13 @@ public class InProcessResolverTests
         await Utils.WaitWithTimeoutAsync(readStarted.Task);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(cancelledInit));
+        var cancelledStream = resolver.GetLatestStreamTask();
 
-        // Only now does the cancelled attempt's read fail with a transient error.
-        await CompleteReadInlineAsync(() => read.SetException(new RpcException(new Status(StatusCode.Unavailable, "Unable to fetch flags"))));
+        // Only now does the cancelled attempt's read fail with a transient error. Its stream stops once it has
+        // handled that error, so nothing more can come from it after the wait.
+        Assert.False(cancelledStream.IsCompleted);
+        read.SetException(new RpcException(new Status(StatusCode.Unavailable, "Unable to fetch flags")));
+        await Utils.WaitWithTimeoutAsync(cancelledStream);
 
         Assert.Empty(events);
         await resolver.Shutdown();
@@ -211,13 +218,6 @@ public class InProcessResolverTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => Utils.WaitWithTimeoutAsync(resolver.Init()));
         await resolver.Shutdown();
     }
-
-    // The stream loop awaits its reads without capturing a context, so completing a read from a thread-pool
-    // thread resumes the loop inline, provided that the read's TaskCompletionSource does not run continuations
-    // asynchronously. The loop has then handled the outcome by the time the returned task completes, which is
-    // what lets a test assert that nothing was published. Completing the read from the test body would not be
-    // reliable: the test may still be running on xunit's SynchronizationContext, which prevents the inlining.
-    private static Task CompleteReadInlineAsync(Action completeRead) => Task.Run(completeRead);
 
     // The tests dispose the calls they create, which needs a dispose action: disposing a call that was created
     // without one throws.
