@@ -60,11 +60,11 @@ public class FileBasedResolverTests : IDisposable
         resolver.ProviderEvent += (_, evt) => ready |= evt.EventType == ProviderEventTypes.ProviderReady;
 
         var init = Task.Run(() => resolver.Init(cancellation.Token));
-        await watcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Utils.WaitWithTimeoutAsync(watcher.Started.Task);
         try
         {
             if (shutdown)
-                await resolver.Shutdown().WaitAsync(TimeSpan.FromSeconds(10));
+                await Utils.WaitWithTimeoutAsync(resolver.Shutdown());
             else
                 cancellation.Cancel();
         }
@@ -86,7 +86,7 @@ public class FileBasedResolverTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         var init = resolver.Init(cancellation.Token);
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(init));
         await resolver.Shutdown();
     }
 
@@ -100,7 +100,7 @@ public class FileBasedResolverTests : IDisposable
         using var cancellation = new CancellationTokenSource();
 
         var firstShutdown = resolver.Shutdown(cancellation.Token);
-        await watcher.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Utils.WaitWithTimeoutAsync(watcher.Disposing.Task);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstShutdown);
         var secondShutdown = resolver.Shutdown();
@@ -108,7 +108,7 @@ public class FileBasedResolverTests : IDisposable
         Assert.Equal(1, watcher.DisposeCount);
 
         watcher.FinishDisposal();
-        await secondShutdown.WaitAsync(TimeSpan.FromSeconds(10));
+        await Utils.WaitWithTimeoutAsync(secondShutdown);
         await resolver.Shutdown();
         Assert.Equal(1, watcher.DisposeCount);
     }

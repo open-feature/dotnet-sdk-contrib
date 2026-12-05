@@ -53,12 +53,12 @@ public class InProcessResolverTests
         };
 
         var firstInit = resolver.Init(firstCancellation.Token);
-        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Utils.WaitWithTimeoutAsync(firstStarted.Task);
         firstCancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstInit);
 
-        await resolver.Init(secondCancellation.Token).WaitAsync(TimeSpan.FromSeconds(10));
-        var streamToken = await secondWaiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Utils.WaitWithTimeoutAsync(resolver.Init(secondCancellation.Token));
+        var streamToken = await Utils.WaitWithTimeoutAsync(secondWaiting.Task);
         Assert.True(secondCancellation.IsCancellationRequested);
         Assert.False(streamToken.IsCancellationRequested);
         await resolver.Shutdown();
