@@ -50,11 +50,18 @@ internal class FileBasedResolver : Resolver
     {
         cancellationToken.ThrowIfCancellationRequested();
         _logger?.LogInformation("{Resolver} for '{FilePath}' is initializing", nameof(FileBasedResolver), _filePath);
+        using var initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
 
-        await _core.InitializeAsync(_cts.Token).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await (_fileExistTask = WaitForFileExists()).ConfigureAwait(false);
+        try
+        {
+            await _core.InitializeAsync(initCancellation.Token).ConfigureAwait(false);
+            await (_fileExistTask = WaitForFileExists(initCancellation.Token)).ConfigureAwait(false);
+        }
+        catch
+        {
+            initCancellation.Token.ThrowIfCancellationRequested();
+            throw;
+        }
 
         try
         {
@@ -187,7 +194,7 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    private Task WaitForFileExists()
+    private Task WaitForFileExists(CancellationToken cancellationToken)
     {
         return Task.Run(async () =>
         {
@@ -195,7 +202,7 @@ internal class FileBasedResolver : Resolver
 
             while (true)
             {
-                _cts.Token.ThrowIfCancellationRequested();
+                cancellationToken.ThrowIfCancellationRequested();
 
                 try
                 {
@@ -213,9 +220,9 @@ internal class FileBasedResolver : Resolver
                 if (DateTime.UtcNow >= deadline)
                     throw new TimeoutException($"Flag file '{_filePath}' was not found within defined interval: {_fileWatcherWaitForFileReadyInterval}");
 
-                await Task.Delay(WaitForFileReadyPollingInterval, _cts.Token).ConfigureAwait(false);
+                await Task.Delay(WaitForFileReadyPollingInterval, cancellationToken).ConfigureAwait(false);
             }
-        }, _cts.Token);
+        }, cancellationToken);
     }
 
     private List<string> LoadFlags()

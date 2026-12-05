@@ -299,27 +299,27 @@ public class RpcResolverTests
         yield return new object[]
         {
             new Func<RpcResolver, Task>(r => r.ResolveBooleanValueAsync(flagKey, false)),
-            new Action<Service.ServiceClient>(client => client.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, null, Arg.Any<CancellationToken>()).Throws(rpcException))
+            new Action<Service.ServiceClient>(client => client.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Throws(rpcException))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task>(r => r.ResolveStringValueAsync(flagKey, "def")),
-            new Action<Service.ServiceClient>(client => client.ResolveStringAsync(Arg.Any<ResolveStringRequest>(), null, null, Arg.Any<CancellationToken>()).Throws(rpcException))
+            new Action<Service.ServiceClient>(client => client.ResolveStringAsync(Arg.Any<ResolveStringRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Throws(rpcException))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task>(r => r.ResolveIntegerValueAsync(flagKey, 3)),
-            new Action<Service.ServiceClient>(client => client.ResolveIntAsync(Arg.Any<ResolveIntRequest>(), null, null, Arg.Any<CancellationToken>()).Throws(rpcException))
+            new Action<Service.ServiceClient>(client => client.ResolveIntAsync(Arg.Any<ResolveIntRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Throws(rpcException))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task>(r => r.ResolveDoubleValueAsync(flagKey, 3.5)),
-            new Action<Service.ServiceClient>(client => client.ResolveFloatAsync(Arg.Any<ResolveFloatRequest>(), null, null, Arg.Any<CancellationToken>()).Throws(rpcException))
+            new Action<Service.ServiceClient>(client => client.ResolveFloatAsync(Arg.Any<ResolveFloatRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Throws(rpcException))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task>(r => r.ResolveStructureValueAsync(flagKey, new Value(Structure.Builder().Set("value1", true).Build()))),
-            new Action<Service.ServiceClient>(client => client.ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), null, null, Arg.Any<CancellationToken>()).Throws(rpcException))
+            new Action<Service.ServiceClient>(client => client.ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>()).Throws(rpcException))
         };
     }
 
@@ -383,31 +383,31 @@ public class RpcResolverTests
         yield return new object[]
         {
             new Func<RpcResolver, Task<ResolutionDetails<bool>>>(r => r.ResolveBooleanValueAsync(flagKey, false)),
-            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, null, Arg.Any<CancellationToken>())
+            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
                 .Returns(CreateRpcResponse(new ResolveBooleanResponse() { Value = true, Variant = "true", Reason = "TARGETING_MATCH", Metadata = metadata })))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task<ResolutionDetails<string>>>(r => r.ResolveStringValueAsync(flagKey, "def")),
-            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveStringAsync(Arg.Any<ResolveStringRequest>(), null, null, Arg.Any<CancellationToken>())
+            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveStringAsync(Arg.Any<ResolveStringRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
                 .Returns(CreateRpcResponse(new ResolveStringResponse() { Value = "one", Variant = "default", Reason = "TARGETING_MATCH", Metadata = metadata })))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task<ResolutionDetails<int>>>(r => r.ResolveIntegerValueAsync(flagKey, 3)),
-            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveIntAsync(Arg.Any<ResolveIntRequest>(), null, null, Arg.Any<CancellationToken>())
+            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveIntAsync(Arg.Any<ResolveIntRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
                 .Returns(CreateRpcResponse(new ResolveIntResponse() { Value = 1, Variant = "one", Reason = "TARGETING_MATCH", Metadata = metadata })))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task<ResolutionDetails<double>>>(r => r.ResolveDoubleValueAsync(flagKey, 3.5)),
-            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveFloatAsync(Arg.Any<ResolveFloatRequest>(), null, null, Arg.Any<CancellationToken>())
+            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveFloatAsync(Arg.Any<ResolveFloatRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
                 .Returns(CreateRpcResponse(new ResolveFloatResponse() { Value = 1.61, Variant = "one", Reason = "TARGETING_MATCH", Metadata = metadata })))
         };
         yield return new object[]
         {
             new Func<RpcResolver, Task<ResolutionDetails<Value>>>(r => r.ResolveStructureValueAsync(flagKey, new Value(Structure.Builder().Set("value1", true).Build()))),
-            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), null, null, Arg.Any<CancellationToken>())
+            new Action<Service.ServiceClient, Google.Protobuf.WellKnownTypes.Struct>((client, metadata) => client.ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
                 .Returns(CreateRpcResponse(new ResolveObjectResponse()
                 {
                     Value = new Google.Protobuf.WellKnownTypes.Struct(),

@@ -224,9 +224,14 @@ public sealed class FlagdProvider : FeatureProvider
     /// <inheritdoc/>
     public override async Task ShutdownAsync(CancellationToken cancellationToken = default)
     {
-        await _resolver.Shutdown(cancellationToken).ConfigureAwait(false);
-
-        this._resolver.ProviderEvent -= this.OnProviderEvent;
+        try
+        {
+            await _resolver.Shutdown(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._resolver.ProviderEvent -= this.OnProviderEvent;
+        }
     }
 
     /// <inheritdoc/>

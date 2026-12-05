@@ -80,7 +80,6 @@ internal class RpcResolver : Resolver
         {
             _channel?.Dispose();
         }
-        cancellationToken.ThrowIfCancellationRequested();
     }
 
     public async Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)

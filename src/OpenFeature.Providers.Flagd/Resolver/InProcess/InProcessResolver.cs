@@ -58,19 +58,32 @@ internal class InProcessResolver : Resolver
     public async Task Init(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await _core.InitializeAsync().ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
+        using var initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cancellationTokenSource.Token);
 
-        // RunContinuationsAsynchronously is required: this TCS is completed from inside
-        // the HandleEvents stream-reading loop (on the first received message). Without
-        // it, completing the TCS runs the Init() continuation synchronously on the loop
-        // thread, so the caller's post-initialization work (e.g. running the host) takes
-        // over that thread and the loop never returns to read subsequent SyncFlags
-        // messages. The result is that in-process flag configuration updates are never
-        // observed after the initial sync (until the process/stream restarts).
-        var initComplete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ = Task.Run(() => HandleEvents(initComplete));
-        await initComplete.Task.ConfigureAwait(false);
+        try
+        {
+            await _core.InitializeAsync(initCancellation.Token).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // RunContinuationsAsynchronously is required: this TCS is completed from inside
+            // the HandleEvents stream-reading loop (on the first received message). Without
+            // it, completing the TCS runs the Init() continuation synchronously on the loop
+            // thread, so the caller's post-initialization work (e.g. running the host) takes
+            // over that thread and the loop never returns to read subsequent SyncFlags
+            // messages. The result is that in-process flag configuration updates are never
+            // observed after the initial sync (until the process/stream restarts).
+            var initComplete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Task.Run(() => HandleEvents(initComplete));
+            await initComplete.Task.WaitAsync(initCancellation.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (initCancellation.Token.IsCancellationRequested)
+            {
+                _cancellationTokenSource.Cancel();
+            }
+            throw;
+        }
     }
 
     public async Task Shutdown(CancellationToken cancellationToken = default)
