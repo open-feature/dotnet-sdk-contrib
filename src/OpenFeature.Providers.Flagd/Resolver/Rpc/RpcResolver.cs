@@ -224,12 +224,16 @@ internal class RpcResolver : Resolver
         {
             throw;
         }
-        catch (RpcException e)
+        catch (RpcException e) when (e.StatusCode == StatusCode.Cancelled)
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                throw new OperationCanceledException(cancellationToken);
+                throw new OperationCanceledException(e.Message, e, cancellationToken);
             }
+            throw new OperationCanceledException(e.Message, e);
+        }
+        catch (RpcException e)
+        {
             throw GetOFException(e);
         }
     }

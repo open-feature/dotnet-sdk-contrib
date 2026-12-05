@@ -482,10 +482,75 @@ public class RpcResolverTests
         _ = mockGrpcClient.DidNotReceive().ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), Arg.Any<Grpc.Core.Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ResolveBooleanValueAsync_RpcCancelledWithCallerToken_PreservesRpcExceptionAndCallerToken()
+    {
+        var rpcException = new RpcException(new Status(StatusCode.Cancelled, "cancelled"));
+        var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mockGrpcClient = Substitute.For<Service.ServiceClient>();
+        mockGrpcClient.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(CreateRpcResponse(new ResolveBooleanResponse(), response.Task));
+
+        using var cts = new CancellationTokenSource();
+        var resolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
+
+        var resolutionTask = resolver.ResolveBooleanValueAsync("flag", false, cancellationToken: cts.Token);
+        cts.Cancel();
+        response.SetException(rpcException);
+
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => resolutionTask);
+
+        Assert.Same(rpcException, exception.InnerException);
+        Assert.Equal(cts.Token, exception.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ResolveBooleanValueAsync_RpcCancelledWithUnsignalledToken_PreservesRpcException()
+    {
+        var rpcException = new RpcException(new Status(StatusCode.Cancelled, "cancelled"));
+        var mockGrpcClient = Substitute.For<Service.ServiceClient>();
+        mockGrpcClient.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(CreateRpcExceptionResponse<ResolveBooleanResponse>(rpcException));
+
+        var resolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
+
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            resolver.ResolveBooleanValueAsync("flag", false));
+
+        Assert.Same(rpcException, exception.InnerException);
+    }
+
+    private static AsyncUnaryCall<T> CreateRpcExceptionResponse<T>(RpcException exception)
+    {
+        return new AsyncUnaryCall<T>(
+            Task.FromException<T>(exception),
+            Task.FromResult(new Grpc.Core.Metadata()),
+            () => Status.DefaultSuccess,
+            () => new Grpc.Core.Metadata(),
+            () => { });
+    }
+
     private static AsyncUnaryCall<T> CreateRpcResponse<T>(T resp)
         where T : IMessage<T>, IBufferMessage
     {
         return new AsyncUnaryCall<T>(Task.FromResult(resp), Task.FromResult(Grpc.Core.Metadata.Empty), () => Status.DefaultSuccess, () => Grpc.Core.Metadata.Empty, () => { });
+    }
+
+    private static AsyncUnaryCall<T> CreateRpcResponse<T>(T resp, Task<bool> responseTask)
+        where T : IMessage<T>, IBufferMessage
+    {
+        var response = responseTask.ContinueWith(
+            completed =>
+            {
+                if (completed.IsFaulted)
+                {
+                    throw completed.Exception.InnerException;
+                }
+                return resp;
+            },
+            TaskContinuationOptions.ExecuteSynchronously);
+
+        return new AsyncUnaryCall<T>(response, Task.FromResult(Grpc.Core.Metadata.Empty), () => Status.DefaultSuccess, () => Grpc.Core.Metadata.Empty, () => { });
     }
 
     private static Service.ServiceClient SetupGrpcStream(List<EventStreamResponse> responses)

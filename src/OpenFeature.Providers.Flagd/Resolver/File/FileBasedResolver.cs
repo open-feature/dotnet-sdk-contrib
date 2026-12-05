@@ -23,6 +23,7 @@ internal class FileBasedResolver : Resolver
     private readonly TimeSpan? _fileChangePollingInterval;
     private IDisposable _fileWatcher;
     private Task _fileExistTask;
+    private Task _shutdownTask;
 
     internal static readonly TimeSpan DefaultWaitForFileReadyInterval = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan WaitForFileReadyPollingInterval = TimeSpan.FromSeconds(1);
@@ -66,8 +67,10 @@ internal class FileBasedResolver : Resolver
         try
         {
             var flagKeys = LoadFlags();
+            initCancellation.Token.ThrowIfCancellationRequested();
 
             CreateFileWatcher();
+            initCancellation.Token.ThrowIfCancellationRequested();
 
             _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
 
@@ -78,8 +81,16 @@ internal class FileBasedResolver : Resolver
 
             RaiseEvent(flagdEvent);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
+            if (initCancellation.Token.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(initCancellation.Token);
+            }
             _logger?.LogError(ex, "{Resolver} failed loading flags from '{FilePath}'", nameof(FileBasedResolver), _filePath);
 
             var flagdEvent = new FlagdProviderEvent(
@@ -96,7 +107,12 @@ internal class FileBasedResolver : Resolver
     public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cts.Cancel();
+        _shutdownTask = CleanupAsync();
+        await WaitForTaskOrCancellationAsync(_shutdownTask, cancellationToken).ConfigureAwait(false);
+    }
 
+    private async Task CleanupAsync()
+    {
         if (_fileExistTask != null)
         {
             try
@@ -132,6 +148,25 @@ internal class FileBasedResolver : Resolver
         }
 
         _cts.Dispose();
+    }
+
+    private async Task WaitForTaskOrCancellationAsync(Task task, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        var cancellationTaskSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancellationToken.Register(() => cancellationTaskSource.TrySetCanceled());
+        var completedTask = await Task.WhenAny(task, cancellationTaskSource.Task).ConfigureAwait(false);
+
+        if (completedTask == cancellationTaskSource.Task)
+        {
+            await cancellationTaskSource.Task.ConfigureAwait(false);
+        }
+
+        await task.ConfigureAwait(false);
     }
 
     public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)

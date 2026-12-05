@@ -28,6 +28,7 @@ internal class InProcessResolver : Resolver
     readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
     private readonly FlagSyncService.FlagSyncServiceClient _client;
     private readonly FlagdCore _core;
+    private CancellationTokenSource _streamCancellationTokenSource;
     private int _eventStreamRetryBackoff;
     private readonly int _maxEventStreamRetryBackoff;
     private readonly FlagdConfig _config;
@@ -59,6 +60,8 @@ internal class InProcessResolver : Resolver
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cancellationTokenSource.Token);
+        var streamCancellation = new CancellationTokenSource();
+        _streamCancellationTokenSource = streamCancellation;
 
         try
         {
@@ -73,14 +76,24 @@ internal class InProcessResolver : Resolver
             // messages. The result is that in-process flag configuration updates are never
             // observed after the initial sync (until the process/stream restarts).
             var initComplete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _ = Task.Run(() => HandleEvents(initComplete));
-            await initComplete.Task.WaitAsync(initCancellation.Token).ConfigureAwait(false);
+            using var initCancelRegistration = initCancellation.Token.Register(() =>
+            {
+                streamCancellation.Cancel();
+                initComplete.TrySetCanceled();
+            });
+            _ = Task.Run(() => HandleEvents(initComplete, streamCancellation.Token));
+            await initComplete.Task.ConfigureAwait(false);
         }
         catch
         {
             if (initCancellation.Token.IsCancellationRequested)
             {
-                _cancellationTokenSource.Cancel();
+                streamCancellation.Cancel();
+            }
+            streamCancellation.Dispose();
+            if (_streamCancellationTokenSource == streamCancellation)
+            {
+                _streamCancellationTokenSource = null;
             }
             throw;
         }
@@ -89,6 +102,7 @@ internal class InProcessResolver : Resolver
     public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cancellationTokenSource.Cancel();
+        _streamCancellationTokenSource?.Cancel();
         try
         {
             if (_channel != null)
@@ -132,9 +146,9 @@ internal class InProcessResolver : Resolver
         return Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
     }
 
-    private async Task HandleEvents(TaskCompletionSource<bool> tcs)
+    private async Task HandleEvents(TaskCompletionSource<bool> tcs, CancellationToken streamCancellationToken)
     {
-        CancellationToken token = _cancellationTokenSource.Token;
+        CancellationToken token = streamCancellationToken;
         while (!token.IsCancellationRequested)
         {
             try
