@@ -218,13 +218,13 @@ public sealed class FlagdProvider : FeatureProvider
     /// <inheritdoc/>
     public override async Task InitializeAsync(EvaluationContext context, CancellationToken cancellationToken = default)
     {
-        await _resolver.Init().ConfigureAwait(false);
+        await _resolver.Init(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task ShutdownAsync(CancellationToken cancellationToken = default)
     {
-        await _resolver.Shutdown().ConfigureAwait(false);
+        await _resolver.Shutdown(cancellationToken).ConfigureAwait(false);
 
         this._resolver.ProviderEvent -= this.OnProviderEvent;
     }
@@ -232,30 +232,30 @@ public sealed class FlagdProvider : FeatureProvider
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveBooleanValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveBooleanValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveStringValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveStringValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveIntegerValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveIntegerValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveDoubleValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveDoubleValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveStructureValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveStructureValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 }

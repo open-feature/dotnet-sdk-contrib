@@ -62,13 +62,14 @@ internal class RpcResolver : Resolver
         this._cache = cache;
     }
 
-    public Task Init()
+    public Task Init(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _ = Task.Run(this.HandleEvents);
         return Task.CompletedTask;
     }
 
-    public async Task Shutdown()
+    public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cancellationTokenSource.Cancel();
         try
@@ -79,9 +80,10 @@ internal class RpcResolver : Resolver
         {
             _channel?.Dispose();
         }
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
-    public async Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null)
+    public async Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return await ResolveValue(flagKey, async contextStruct =>
         {
@@ -89,7 +91,7 @@ internal class RpcResolver : Resolver
             {
                 Context = contextStruct,
                 FlagKey = flagKey
-            }).ConfigureAwait(false);
+            }, null, GetDeadline(), cancellationToken).ConfigureAwait(false);
 
             // Use code default if variant is empty and reason is DEFAULT (no default variant) or DISABLED
             var value = string.IsNullOrEmpty(resolveBooleanResponse.Variant) && (resolveBooleanResponse.Reason == Reason.Default || resolveBooleanResponse.Reason == Reason.Disabled) ? defaultValue : resolveBooleanResponse.Value;
@@ -101,10 +103,10 @@ internal class RpcResolver : Resolver
                 variant: resolveBooleanResponse.Variant,
                 flagMetadata: BuildFlagMetadata(resolveBooleanResponse.Metadata)
             );
-        }, context).ConfigureAwait(false);
+        }, context, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null)
+    public async Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return await ResolveValue(flagKey, async contextStruct =>
         {
@@ -112,7 +114,7 @@ internal class RpcResolver : Resolver
             {
                 Context = contextStruct,
                 FlagKey = flagKey
-            }).ConfigureAwait(false);
+            }, null, GetDeadline(), cancellationToken).ConfigureAwait(false);
 
             // Use code default if variant is empty and reason is DEFAULT (no default variant) or DISABLED
             var value = string.IsNullOrEmpty(resolveStringResponse.Variant) && (resolveStringResponse.Reason == Reason.Default || resolveStringResponse.Reason == Reason.Disabled) ? defaultValue : resolveStringResponse.Value;
@@ -124,10 +126,10 @@ internal class RpcResolver : Resolver
                 variant: resolveStringResponse.Variant,
                 flagMetadata: BuildFlagMetadata(resolveStringResponse.Metadata)
             );
-        }, context).ConfigureAwait(false);
+        }, context, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null)
+    public async Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return await ResolveValue(flagKey, async contextStruct =>
         {
@@ -135,7 +137,7 @@ internal class RpcResolver : Resolver
             {
                 Context = contextStruct,
                 FlagKey = flagKey
-            }).ConfigureAwait(false);
+            }, null, GetDeadline(), cancellationToken).ConfigureAwait(false);
 
             // Use code default if variant is empty and reason is DEFAULT (no default variant) or DISABLED
             var value = string.IsNullOrEmpty(resolveIntResponse.Variant) && (resolveIntResponse.Reason == Reason.Default || resolveIntResponse.Reason == Reason.Disabled) ? defaultValue : (int)resolveIntResponse.Value;
@@ -147,10 +149,10 @@ internal class RpcResolver : Resolver
                 variant: resolveIntResponse.Variant,
                 flagMetadata: BuildFlagMetadata(resolveIntResponse.Metadata)
             );
-        }, context).ConfigureAwait(false);
+        }, context, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null)
+    public async Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return await ResolveValue(flagKey, async contextStruct =>
         {
@@ -158,7 +160,7 @@ internal class RpcResolver : Resolver
             {
                 Context = contextStruct,
                 FlagKey = flagKey
-            }).ConfigureAwait(false);
+            }, null, GetDeadline(), cancellationToken).ConfigureAwait(false);
 
             // Use code default if variant is empty and reason is DEFAULT (no default variant) or DISABLED
             var value = string.IsNullOrEmpty(resolveDoubleResponse.Variant) && (resolveDoubleResponse.Reason == Reason.Default || resolveDoubleResponse.Reason == Reason.Disabled) ? defaultValue : resolveDoubleResponse.Value;
@@ -170,10 +172,10 @@ internal class RpcResolver : Resolver
                 variant: resolveDoubleResponse.Variant,
                 flagMetadata: BuildFlagMetadata(resolveDoubleResponse.Metadata)
             );
-        }, context).ConfigureAwait(false);
+        }, context, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null)
+    public async Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return await ResolveValue(flagKey, async contextStruct =>
         {
@@ -181,7 +183,7 @@ internal class RpcResolver : Resolver
             {
                 Context = contextStruct,
                 FlagKey = flagKey
-            }).ConfigureAwait(false);
+            }, null, GetDeadline(), cancellationToken).ConfigureAwait(false);
 
             // Use code default if variant is empty and reason is DEFAULT (no default variant) or DISABLED
             var value = string.IsNullOrEmpty(resolveObjectResponse.Variant) && (resolveObjectResponse.Reason == Reason.Default || resolveObjectResponse.Reason == Reason.Disabled) ? defaultValue : ConvertObjectToValue(resolveObjectResponse.Value);
@@ -193,13 +195,14 @@ internal class RpcResolver : Resolver
                 variant: resolveObjectResponse.Variant,
                 flagMetadata: BuildFlagMetadata(resolveObjectResponse.Metadata)
             );
-        }, context).ConfigureAwait(false);
+        }, context, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<ResolutionDetails<T>> ResolveValue<T>(string flagKey, Func<Struct, Task<ResolutionDetails<T>>> resolveDelegate, EvaluationContext context = null)
+    private async Task<ResolutionDetails<T>> ResolveValue<T>(string flagKey, Func<Struct, Task<ResolutionDetails<T>>> resolveDelegate, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (_config.CacheEnabled)
             {
                 var value = _cache.TryGet(flagKey);
@@ -218,10 +221,25 @@ internal class RpcResolver : Resolver
 
             return result;
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (RpcException e)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
             throw GetOFException(e);
         }
+    }
+
+    private DateTime? GetDeadline()
+    {
+        return _config.DeadlineMs.HasValue
+            ? DateTime.UtcNow.AddMilliseconds(_config.DeadlineMs.Value)
+            : null;
     }
 
     private async Task HandleEvents()

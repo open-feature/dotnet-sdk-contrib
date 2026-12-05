@@ -46,11 +46,13 @@ internal class FileBasedResolver : Resolver
         _fileChangePollingInterval = fileChangePollingInterval;
     }
 
-    public async Task Init()
+    public async Task Init(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _logger?.LogInformation("{Resolver} for '{FilePath}' is initializing", nameof(FileBasedResolver), _filePath);
 
         await _core.InitializeAsync(_cts.Token).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         await (_fileExistTask = WaitForFileExists()).ConfigureAwait(false);
 
@@ -84,7 +86,7 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    public async Task Shutdown()
+    public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cts.Cancel();
 
@@ -125,20 +127,35 @@ internal class FileBasedResolver : Resolver
         _cts.Dispose();
     }
 
-    public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
+    public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
+    }
 
-    public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
+    public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
+    }
 
-    public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
+    public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
+    }
 
-    public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
+    public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
+    }
 
-    public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
+    public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
+    }
 
     private static bool IsFilePathValid(string filePath)
     {
