@@ -24,7 +24,7 @@ This repository includes a [Dev Container](https://containers.dev/) configuratio
 
 The Dev Container includes:
 
-- .NET SDK 11.0 with .NET 10.0, 9.0 and 8.0 runtimes
+- .NET SDK 11.0 with .NET 10.0, 9.0 and 8.0 runtimes and ASP.NET Core 10.0 and 9.0 runtimes
 - GitHub CLI
 - Docker-in-Docker support for running E2E tests
 - Recommended VS Code extensions for C# development
@@ -35,6 +35,7 @@ If you prefer not to use the Dev Container, ensure you have the following instal
 
 - .NET SDK 11.0
 - .NET 10.0, 9.0 and 8.0 runtimes (required for build-time tools and multi-targeted tests)
+- ASP.NET Core 10.0 runtime (required by the NSwag build tool used by the Flipt provider)
 - ASP.NET Core 9.0 runtime (required for the Ofrep integration tests)
 - Docker (for running E2E tests)
 
