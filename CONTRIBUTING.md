@@ -24,7 +24,7 @@ This repository includes a [Dev Container](https://containers.dev/) configuratio
 
 The Dev Container includes:
 
-- .NET SDK 10.0 with .NET 9.0 and 8.0 runtimes
+- .NET SDK 11.0 with .NET 10.0, 9.0 and 8.0 runtimes
 - GitHub CLI
 - Docker-in-Docker support for running E2E tests
 - Recommended VS Code extensions for C# development
@@ -33,7 +33,7 @@ The Dev Container includes:
 
 If you prefer not to use the Dev Container, ensure you have the following installed:
 
-- .NET SDK 10.0 or later
+- .NET SDK 11.0 or later
 - Docker (for running E2E tests)
 
 ## Adding a project
