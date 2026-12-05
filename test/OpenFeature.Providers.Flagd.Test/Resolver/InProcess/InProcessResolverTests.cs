@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,6 +16,55 @@ namespace OpenFeature.Providers.Flagd.Test.Resolver.InProcess;
 
 public class InProcessResolverTests
 {
+    [Fact]
+    public async Task Init_CancelledAttemptCanBeRetried_AndSuccessfulStreamOutlivesCallerToken()
+    {
+        var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
+        var firstReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var secondReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var firstStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondWaiting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        firstReader.MoveNext(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            firstStarted.TrySetResult(true);
+            return Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()).ContinueWith(_ => false, TaskScheduler.Default);
+        });
+        var reads = 0;
+        secondReader.Current.Returns(new SyncFlagsResponse { FlagConfiguration = Utils.validFlagConfig });
+        secondReader.MoveNext(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+                return Task.FromResult(true);
+            var token = call.Arg<CancellationToken>();
+            secondWaiting.TrySetResult(token);
+            return Task.Delay(Timeout.Infinite, token).ContinueWith(_ => false, TaskScheduler.Default);
+        });
+        var firstCall = new AsyncServerStreamingCall<SyncFlagsResponse>(firstReader, null, null, null, null, null);
+        var secondCall = new AsyncServerStreamingCall<SyncFlagsResponse>(secondReader, null, null, null, null, null);
+        client.SyncFlags(Arg.Any<SyncFlagsRequest>(), Arg.Any<Grpc.Core.Metadata>(), null, Arg.Any<CancellationToken>())
+            .Returns(firstCall, secondCall);
+        var resolver = new InProcessResolver(client, FlagdConfig.Builder().Build(), new FlagdCore());
+        using var firstCancellation = new CancellationTokenSource();
+        using var secondCancellation = new CancellationTokenSource();
+        resolver.ProviderEvent += (_, evt) =>
+        {
+            if (evt.EventType == Constant.ProviderEventTypes.ProviderConfigurationChanged)
+                secondCancellation.Cancel();
+        };
+
+        var firstInit = resolver.Init(firstCancellation.Token);
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        firstCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstInit);
+
+        await resolver.Init(secondCancellation.Token).WaitAsync(TimeSpan.FromSeconds(10));
+        var streamToken = await secondWaiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(secondCancellation.IsCancellationRequested);
+        Assert.False(streamToken.IsCancellationRequested);
+        await resolver.Shutdown();
+        Assert.True(streamToken.IsCancellationRequested);
+    }
+
     [Fact]
     public async Task HandleEvents_CallsFlagdProviderEventHandler()
     {

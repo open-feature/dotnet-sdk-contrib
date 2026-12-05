@@ -28,7 +28,6 @@ internal class InProcessResolver : Resolver
     readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
     private readonly FlagSyncService.FlagSyncServiceClient _client;
     private readonly FlagdCore _core;
-    private CancellationTokenSource _streamCancellationTokenSource;
     private int _eventStreamRetryBackoff;
     private readonly int _maxEventStreamRetryBackoff;
     private readonly FlagdConfig _config;
@@ -60,8 +59,8 @@ internal class InProcessResolver : Resolver
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cancellationTokenSource.Token);
-        var streamCancellation = new CancellationTokenSource();
-        _streamCancellationTokenSource = streamCancellation;
+        var streamCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellationTokenSource.Token);
+        Task streamTask = null;
 
         try
         {
@@ -76,33 +75,32 @@ internal class InProcessResolver : Resolver
             // messages. The result is that in-process flag configuration updates are never
             // observed after the initial sync (until the process/stream restarts).
             var initComplete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var initCancelRegistration = initCancellation.Token.Register(() =>
-            {
-                streamCancellation.Cancel();
-                initComplete.TrySetCanceled();
-            });
-            _ = Task.Run(() => HandleEvents(initComplete, streamCancellation.Token));
+            using var initCancelRegistration = initCancellation.Token.Register(() => initComplete.TrySetCanceled());
+            var streamToken = streamCancellation.Token;
+            streamTask = Task.Run(() => HandleEvents(initComplete, streamToken));
             await initComplete.Task.ConfigureAwait(false);
         }
         catch
         {
-            if (initCancellation.Token.IsCancellationRequested)
-            {
-                streamCancellation.Cancel();
-            }
-            streamCancellation.Dispose();
-            if (_streamCancellationTokenSource == streamCancellation)
-            {
-                _streamCancellationTokenSource = null;
-            }
+            streamCancellation.Cancel();
             throw;
+        }
+        finally
+        {
+            if (streamTask == null)
+            {
+                streamCancellation.Dispose();
+            }
+            else
+            {
+                _ = streamTask.ContinueWith(_ => streamCancellation.Dispose(), TaskScheduler.Default);
+            }
         }
     }
 
     public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cancellationTokenSource.Cancel();
-        _streamCancellationTokenSource?.Cancel();
         try
         {
             if (_channel != null)
@@ -208,7 +206,14 @@ internal class InProcessResolver : Resolver
                 tcs.TrySetResult(true);
 
                 this._eventStreamRetryBackoff = Math.Min(this._eventStreamRetryBackoff * 2, this._maxEventStreamRetryBackoff);
-                await Task.Delay(TimeSpan.FromMilliseconds(this._eventStreamRetryBackoff), token).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(this._eventStreamRetryBackoff), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
             }
             catch (Exception ex)
             {
@@ -221,7 +226,14 @@ internal class InProcessResolver : Resolver
         }
 
         // If the loop exits cleanly (e.g., via cancellation), ensure the TCS is completed.
-        tcs.TrySetResult(true);
+        if (token.IsCancellationRequested)
+        {
+            tcs.TrySetCanceled();
+        }
+        else
+        {
+            tcs.TrySetResult(true);
+        }
     }
 
     private static Value ExtractValue(Google.Protobuf.WellKnownTypes.Value value)

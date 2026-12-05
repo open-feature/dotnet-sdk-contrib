@@ -21,6 +21,8 @@ internal class FileBasedResolver : Resolver
     private readonly ILogger _logger;
     private readonly bool _useHashFileChangeDetection;
     private readonly TimeSpan? _fileChangePollingInterval;
+    private readonly Func<IFileWatcher> _fileWatcherFactory;
+    private readonly object _lifecycleLock = new object();
     private IDisposable _fileWatcher;
     private Task _fileExistTask;
     private Task _shutdownTask;
@@ -34,7 +36,8 @@ internal class FileBasedResolver : Resolver
         FlagdCore core,
         bool useHashFileChangeDetection = false,
         TimeSpan? waitForFileReadyInterval = null,
-        TimeSpan? fileChangePollingInterval = null)
+        TimeSpan? fileChangePollingInterval = null,
+        Func<IFileWatcher> fileWatcherFactory = null)
     {
         if (!IsFilePathValid(filePath))
             throw new ArgumentException($"The provided file path '{filePath}' is not valid.", nameof(filePath));
@@ -45,74 +48,90 @@ internal class FileBasedResolver : Resolver
         _fileWatcherWaitForFileReadyInterval = waitForFileReadyInterval ?? DefaultWaitForFileReadyInterval;
         _useHashFileChangeDetection = useHashFileChangeDetection;
         _fileChangePollingInterval = fileChangePollingInterval;
+        _fileWatcherFactory = fileWatcherFactory;
     }
 
     public async Task Init(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _logger?.LogInformation("{Resolver} for '{FilePath}' is initializing", nameof(FileBasedResolver), _filePath);
-        using var initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
-
-        try
+        CancellationTokenSource initCancellation;
+        lock (_lifecycleLock)
         {
+            if (_shutdownTask != null)
+                throw new OperationCanceledException("The resolver is shutting down.");
+            initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
+        }
+        using (initCancellation)
+        {
+
             await _core.InitializeAsync(initCancellation.Token).ConfigureAwait(false);
             await (_fileExistTask = WaitForFileExists(initCancellation.Token)).ConfigureAwait(false);
-        }
-        catch
-        {
-            initCancellation.Token.ThrowIfCancellationRequested();
-            throw;
-        }
 
-        try
-        {
-            var flagKeys = LoadFlags();
-            initCancellation.Token.ThrowIfCancellationRequested();
-
-            CreateFileWatcher();
-            initCancellation.Token.ThrowIfCancellationRequested();
-
-            _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
-
-            var flagdEvent = new FlagdProviderEvent(
-                ProviderEventTypes.ProviderReady,
-                flagKeys,
-                Structure.Empty);
-
-            RaiseEvent(flagdEvent);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            if (initCancellation.Token.IsCancellationRequested)
+            IFileWatcher watcher = null;
+            try
             {
-                throw new OperationCanceledException(initCancellation.Token);
+                initCancellation.Token.ThrowIfCancellationRequested();
+                var flagKeys = LoadFlags();
+                initCancellation.Token.ThrowIfCancellationRequested();
+
+                watcher = CreateFileWatcher();
+                lock (_lifecycleLock)
+                {
+                    initCancellation.Token.ThrowIfCancellationRequested();
+                    if (_shutdownTask != null)
+                        throw new OperationCanceledException("The resolver is shutting down.");
+                    _fileWatcher = watcher;
+                    watcher = null;
+                }
+
+                _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
+
+                var flagdEvent = new FlagdProviderEvent(
+                    ProviderEventTypes.ProviderReady,
+                    flagKeys,
+                    Structure.Empty);
+
+                RaiseEvent(flagdEvent);
             }
-            _logger?.LogError(ex, "{Resolver} failed loading flags from '{FilePath}'", nameof(FileBasedResolver), _filePath);
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "{Resolver} failed loading flags from '{FilePath}'", nameof(FileBasedResolver), _filePath);
 
-            var flagdEvent = new FlagdProviderEvent(
-                ProviderEventTypes.ProviderError,
-                null,
-                Structure.Empty);
+                var flagdEvent = new FlagdProviderEvent(
+                    ProviderEventTypes.ProviderError,
+                    null,
+                    Structure.Empty);
 
-            RaiseEvent(flagdEvent);
+                RaiseEvent(flagdEvent);
 
-            throw;
+                throw;
+            }
+            finally
+            {
+                if (watcher != null)
+                    await DisposeWatcherAsync(watcher).ConfigureAwait(false);
+            }
         }
     }
 
     public async Task Shutdown(CancellationToken cancellationToken = default)
     {
-        _cts.Cancel();
-        _shutdownTask = CleanupAsync();
-        await WaitForTaskOrCancellationAsync(_shutdownTask, cancellationToken).ConfigureAwait(false);
+        Task shutdownTask;
+        lock (_lifecycleLock)
+        {
+            shutdownTask = _shutdownTask ?? (_shutdownTask = Task.Run(CleanupAsync));
+        }
+        await WaitForTaskOrCancellationAsync(shutdownTask, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task CleanupAsync()
     {
+        _cts.Cancel();
         if (_fileExistTask != null)
         {
             try
@@ -129,25 +148,27 @@ internal class FileBasedResolver : Resolver
 
         if (_fileWatcher != null)
         {
-            if (_fileWatcher is IAsyncDisposable asyncDisposableWatcher)
+            try
             {
-                try
-                {
-                    await asyncDisposableWatcher.DisposeAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "Unexpected error during file watcher async disposal for file '{FilePath}'", _filePath);
-                }
+                await DisposeWatcherAsync(_fileWatcher).ConfigureAwait(false);
             }
-            else
+            catch (Exception ex)
             {
-                _fileWatcher.Dispose();
+                _logger?.LogWarning(ex, "Unexpected error during file watcher disposal for file '{FilePath}'", _filePath);
             }
+
             _fileWatcher = null;
         }
 
         _cts.Dispose();
+    }
+
+    private static async Task DisposeWatcherAsync(IDisposable watcher)
+    {
+        if (watcher is IAsyncDisposable asyncDisposableWatcher)
+            await asyncDisposableWatcher.DisposeAsync().ConfigureAwait(false);
+        else
+            watcher.Dispose();
     }
 
     private async Task WaitForTaskOrCancellationAsync(Task task, CancellationToken cancellationToken)
@@ -298,11 +319,15 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    private void CreateFileWatcher()
+    private IFileWatcher CreateFileWatcher()
     {
         IFileWatcher fileWatcher;
 
-        if (_useHashFileChangeDetection)
+        if (_fileWatcherFactory != null)
+        {
+            fileWatcher = _fileWatcherFactory();
+        }
+        else if (_useHashFileChangeDetection)
         {
             _logger?.LogInformation("File watcher for '{FilePath}' is using content hashing for change detection", _filePath);
             fileWatcher = new FileSystemHashWatcher(_filePath, _logger, _fileChangePollingInterval);
@@ -314,9 +339,16 @@ internal class FileBasedResolver : Resolver
         }
 
         fileWatcher.FileChanged += OnFileChanged;
-        fileWatcher.Start();
-
-        _fileWatcher = fileWatcher;
+        try
+        {
+            fileWatcher.Start();
+            return fileWatcher;
+        }
+        catch
+        {
+            fileWatcher.Dispose();
+            throw;
+        }
     }
 
     private void OnFileChanged(object sender, FileChangedEventArgs e)

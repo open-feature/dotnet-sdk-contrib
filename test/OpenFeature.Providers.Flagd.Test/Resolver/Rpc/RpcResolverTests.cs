@@ -493,8 +493,10 @@ public class RpcResolverTests
 
         using var cts = new CancellationTokenSource();
         var resolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
+        var provider = new FlagdProvider(resolver);
 
-        var resolutionTask = resolver.ResolveBooleanValueAsync("flag", false, cancellationToken: cts.Token);
+        var resolutionTask = provider.ResolveBooleanValueAsync("flag", false, cancellationToken: cts.Token);
+        _ = mockGrpcClient.Received(1).ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), cts.Token);
         cts.Cancel();
         response.SetException(rpcException);
 
@@ -502,6 +504,7 @@ public class RpcResolverTests
 
         Assert.Same(rpcException, exception.InnerException);
         Assert.Equal(cts.Token, exception.CancellationToken);
+        await provider.ShutdownAsync();
     }
 
     [Fact]

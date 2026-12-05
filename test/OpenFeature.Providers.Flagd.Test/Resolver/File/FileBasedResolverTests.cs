@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,6 +43,107 @@ public class FileBasedResolverTests : IDisposable
         var filePath = Path.Combine(_tempDir, "flags.json");
         System.IO.File.WriteAllText(filePath, content);
         return filePath;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Init_WhenCancellationRacesWatcherStartup_DisposesUnpublishedWatcher(bool shutdown)
+    {
+        using var releaseStart = new ManualResetEventSlim();
+        var watcher = new TestWatcher(releaseStart);
+        watcher.FinishDisposal();
+        var resolver = new FileBasedResolver(_logger, CreateTempFlagFile(Utils.validFlagConfig), new FlagdCore(),
+            fileWatcherFactory: () => watcher);
+        using var cancellation = new CancellationTokenSource();
+        var ready = false;
+        resolver.ProviderEvent += (_, evt) => ready |= evt.EventType == ProviderEventTypes.ProviderReady;
+
+        var init = Task.Run(() => resolver.Init(cancellation.Token));
+        await watcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            if (shutdown)
+                await resolver.Shutdown().WaitAsync(TimeSpan.FromSeconds(10));
+            else
+                cancellation.Cancel();
+        }
+        finally
+        {
+            releaseStart.Set();
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init);
+        Assert.False(ready);
+        Assert.Equal(1, watcher.DisposeCount);
+        await resolver.Shutdown();
+    }
+
+    [Fact]
+    public async Task Init_MissingFile_StopsWaitingWhenCallerCancels()
+    {
+        var resolver = new FileBasedResolver(_logger, Path.Combine(_tempDir, "missing.json"), new FlagdCore());
+        using var cancellation = new CancellationTokenSource();
+        var init = resolver.Init(cancellation.Token);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init.WaitAsync(TimeSpan.FromSeconds(10)));
+        await resolver.Shutdown();
+    }
+
+    [Fact]
+    public async Task Shutdown_AfterCancelledWait_ReusesCleanupUntilAndAfterCompletion()
+    {
+        var watcher = new TestWatcher();
+        var resolver = new FileBasedResolver(_logger, CreateTempFlagFile(Utils.validFlagConfig), new FlagdCore(),
+            fileWatcherFactory: () => watcher);
+        await resolver.Init();
+        using var cancellation = new CancellationTokenSource();
+
+        var firstShutdown = resolver.Shutdown(cancellation.Token);
+        await watcher.Disposing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstShutdown);
+        var secondShutdown = resolver.Shutdown();
+        Assert.False(secondShutdown.IsCompleted);
+        Assert.Equal(1, watcher.DisposeCount);
+
+        watcher.FinishDisposal();
+        await secondShutdown.WaitAsync(TimeSpan.FromSeconds(10));
+        await resolver.Shutdown();
+        Assert.Equal(1, watcher.DisposeCount);
+    }
+
+    private sealed class TestWatcher : IFileWatcher, IAsyncDisposable
+    {
+        private readonly ManualResetEventSlim _releaseStart;
+        private readonly TaskCompletionSource<bool> _finishDisposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<bool> Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<bool> Disposing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int DisposeCount;
+
+        public TestWatcher(ManualResetEventSlim releaseStart = null) => _releaseStart = releaseStart;
+
+        public event EventHandler<FileChangedEventArgs> FileChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public void Start()
+        {
+            Started.TrySetResult(true);
+            _releaseStart?.Wait();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Interlocked.Increment(ref DisposeCount);
+            Disposing.TrySetResult(true);
+            await _finishDisposal.Task;
+        }
+
+        public void FinishDisposal() => _finishDisposal.TrySetResult(true);
+        public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 
     [Fact]
