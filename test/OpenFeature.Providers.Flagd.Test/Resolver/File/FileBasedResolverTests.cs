@@ -82,7 +82,7 @@ public class FileBasedResolverTests : IDisposable
     [Fact]
     public async Task Init_MissingFile_StopsWaitingWhenCallerCancels()
     {
-        var resolver = new FileBasedResolver(_logger, Path.Combine(_tempDir, "missing.json"), new FlagdCore());
+        var resolver = new FileBasedResolver(_logger, _tempDir + Path.DirectorySeparatorChar + "missing.json", new FlagdCore());
         using var cancellation = new CancellationTokenSource();
         var init = resolver.Init(cancellation.Token);
         cancellation.Cancel();
