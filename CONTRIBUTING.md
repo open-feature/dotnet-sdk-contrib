@@ -33,7 +33,9 @@ The Dev Container includes:
 
 If you prefer not to use the Dev Container, ensure you have the following installed:
 
-- .NET SDK 11.0 or later
+- .NET SDK 11.0
+- .NET 10.0, 9.0 and 8.0 runtimes (required for build-time tools and multi-targeted tests)
+- ASP.NET Core 9.0 runtime (required for the Ofrep integration tests)
 - Docker (for running E2E tests)
 
 ## Adding a project
