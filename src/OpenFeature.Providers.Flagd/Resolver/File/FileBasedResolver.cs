@@ -23,8 +23,8 @@ internal class FileBasedResolver : Resolver
     private readonly TimeSpan? _fileChangePollingInterval;
     private readonly Func<IFileWatcher> _fileWatcherFactory;
     private readonly object _lifecycleLock = new object();
+    private readonly HashSet<Task> _pendingInits = new HashSet<Task>();
     private IDisposable _fileWatcher;
-    private Task _fileExistTask;
     private Task _shutdownTask;
 
     internal static readonly TimeSpan DefaultWaitForFileReadyInterval = TimeSpan.FromMinutes(5);
@@ -56,66 +56,91 @@ internal class FileBasedResolver : Resolver
         cancellationToken.ThrowIfCancellationRequested();
         _logger?.LogInformation("{Resolver} for '{FilePath}' is initializing", nameof(FileBasedResolver), _filePath);
         CancellationTokenSource initCancellation;
+        // Shutdown waits for this Init to finish, so that it never completes while a watcher is still being
+        // started or rolled back.
+        var initDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lifecycleLock)
         {
             if (_shutdownTask != null)
                 throw new OperationCanceledException("The resolver is shutting down.");
             initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
+            _pendingInits.Add(initDone.Task);
         }
-        using (initCancellation)
+
+        try
         {
-
-            await _core.InitializeAsync(initCancellation.Token).ConfigureAwait(false);
-            await (_fileExistTask = WaitForFileExists(initCancellation.Token)).ConfigureAwait(false);
-
-            IFileWatcher watcher = null;
-            try
+            using (initCancellation)
             {
-                initCancellation.Token.ThrowIfCancellationRequested();
-                var flagKeys = LoadFlags();
-                initCancellation.Token.ThrowIfCancellationRequested();
-
-                watcher = CreateFileWatcher();
-                lock (_lifecycleLock)
-                {
-                    initCancellation.Token.ThrowIfCancellationRequested();
-                    if (_shutdownTask != null)
-                        throw new OperationCanceledException("The resolver is shutting down.");
-                    _fileWatcher = watcher;
-                    watcher = null;
-                }
-
-                _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
-
-                var flagdEvent = new FlagdProviderEvent(
-                    ProviderEventTypes.ProviderReady,
-                    flagKeys,
-                    Structure.Empty);
-
-                RaiseEvent(flagdEvent);
+                await InitCoreAsync(initCancellation.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+        }
+        finally
+        {
+            CompleteInit(initDone);
+        }
+    }
+
+    private void CompleteInit(TaskCompletionSource<bool> initDone)
+    {
+        lock (_lifecycleLock)
+        {
+            _pendingInits.Remove(initDone.Task);
+        }
+        initDone.TrySetResult(true);
+    }
+
+    private async Task InitCoreAsync(CancellationToken cancellationToken)
+    {
+        await _core.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        await WaitForFileExists(cancellationToken).ConfigureAwait(false);
+
+        IFileWatcher watcher = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var flagKeys = LoadFlags();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            watcher = CreateFileWatcher();
+            lock (_lifecycleLock)
             {
-                throw;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_shutdownTask != null)
+                    throw new OperationCanceledException("The resolver is shutting down.");
+                _fileWatcher = watcher;
+                watcher = null;
             }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "{Resolver} failed loading flags from '{FilePath}'", nameof(FileBasedResolver), _filePath);
 
-                var flagdEvent = new FlagdProviderEvent(
-                    ProviderEventTypes.ProviderError,
-                    null,
-                    Structure.Empty);
+            _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
 
-                RaiseEvent(flagdEvent);
+            var flagdEvent = new FlagdProviderEvent(
+                ProviderEventTypes.ProviderReady,
+                flagKeys,
+                Structure.Empty);
 
-                throw;
-            }
-            finally
-            {
-                if (watcher != null)
-                    await DisposeWatcherAsync(watcher).ConfigureAwait(false);
-            }
+            RaiseEvent(flagdEvent);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "{Resolver} failed loading flags from '{FilePath}'", nameof(FileBasedResolver), _filePath);
+
+            var flagdEvent = new FlagdProviderEvent(
+                ProviderEventTypes.ProviderError,
+                null,
+                Structure.Empty);
+
+            RaiseEvent(flagdEvent);
+
+            throw;
+        }
+        finally
+        {
+            if (watcher != null)
+                await DisposeWatcherAsync(watcher).ConfigureAwait(false);
         }
     }
 
@@ -132,19 +157,15 @@ internal class FileBasedResolver : Resolver
     private async Task CleanupAsync()
     {
         _cts.Cancel();
-        if (_fileExistTask != null)
+
+        // Init calls that are still running observe the cancellation; wait for them to publish or dispose their
+        // watcher. No new Init can start once _shutdownTask is set.
+        List<Task> pendingInits;
+        lock (_lifecycleLock)
         {
-            try
-            {
-                await _fileExistTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) { }
-            catch (TimeoutException) { }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "Unexpected error during file exists task teardown for file '{FilePath}'", _filePath);
-            }
+            pendingInits = new List<Task>(_pendingInits);
         }
+        await Task.WhenAll(pendingInits).ConfigureAwait(false);
 
         if (_fileWatcher != null)
         {

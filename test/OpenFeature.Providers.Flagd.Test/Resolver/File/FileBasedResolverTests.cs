@@ -61,16 +61,29 @@ public class FileBasedResolverTests : IDisposable
 
         var init = Task.Run(() => resolver.Init(cancellation.Token));
         await Utils.WaitWithTimeoutAsync(watcher.Started.Task);
+        Task shutdownTask = null;
         try
         {
             if (shutdown)
-                await Utils.WaitWithTimeoutAsync(resolver.Shutdown());
+            {
+                // Shutdown has to wait for the watcher that Init is still starting.
+                shutdownTask = resolver.Shutdown();
+                Assert.False(shutdownTask.IsCompleted);
+            }
             else
+            {
                 cancellation.Cancel();
+            }
         }
         finally
         {
             releaseStart.Set();
+        }
+
+        if (shutdownTask != null)
+        {
+            await Utils.WaitWithTimeoutAsync(shutdownTask);
+            Assert.Equal(1, watcher.DisposeCount);
         }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init);
