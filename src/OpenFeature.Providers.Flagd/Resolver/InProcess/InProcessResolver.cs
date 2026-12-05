@@ -32,6 +32,7 @@ internal class InProcessResolver : Resolver
     private readonly int _maxEventStreamRetryBackoff;
     private readonly FlagdConfig _config;
     private GrpcChannel _channel;
+    private Task _latestStreamTask;
 
     public event EventHandler<FlagdProviderEvent> ProviderEvent;
 
@@ -55,23 +56,64 @@ internal class InProcessResolver : Resolver
         this._client = client;
     }
 
-    public async Task Init()
-    {
-        await _core.InitializeAsync().ConfigureAwait(false);
+    // just for testing, internal but visible in tests
+    // The loop of the sync stream that the most recent Init call started, or null if none has started one yet.
+    // It completes when that stream has stopped for good, which lets a test wait for the stream of a cancelled
+    // Init to finish before asserting that it published nothing.
+    internal Task GetLatestStreamTask() => Volatile.Read(ref _latestStreamTask);
 
-        // RunContinuationsAsynchronously is required: this TCS is completed from inside
-        // the HandleEvents stream-reading loop (on the first received message). Without
-        // it, completing the TCS runs the Init() continuation synchronously on the loop
-        // thread, so the caller's post-initialization work (e.g. running the host) takes
-        // over that thread and the loop never returns to read subsequent SyncFlags
-        // messages. The result is that in-process flag configuration updates are never
-        // observed after the initial sync (until the process/stream restarts).
-        var initComplete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ = Task.Run(() => HandleEvents(initComplete));
-        await initComplete.Task.ConfigureAwait(false);
+    public async Task Init(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cancellationTokenSource.Token);
+        var streamCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellationTokenSource.Token);
+        Task streamTask = null;
+
+        try
+        {
+            await _core.InitializeAsync(initCancellation.Token).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // RunContinuationsAsynchronously is required: this TCS is completed from inside
+            // the HandleEvents stream-reading loop (on the first received message). Without
+            // it, completing the TCS runs the Init() continuation synchronously on the loop
+            // thread, so the caller's post-initialization work (e.g. running the host) takes
+            // over that thread and the loop never returns to read subsequent SyncFlags
+            // messages. The result is that in-process flag configuration updates are never
+            // observed after the initial sync (until the process/stream restarts).
+            var initComplete = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempt = new InitAttempt(initComplete);
+            using var initCancelRegistration = initCancellation.Token.Register(attempt.Abandon);
+            var streamToken = streamCancellation.Token;
+            streamTask = Task.Run(() => HandleEvents(attempt, streamToken));
+            Volatile.Write(ref _latestStreamTask, streamTask);
+            await initComplete.Task.ConfigureAwait(false);
+        }
+        catch
+        {
+            streamCancellation.Cancel();
+            throw;
+        }
+        finally
+        {
+            DisposeWhenStreamEnds(streamCancellation, streamTask);
+        }
     }
 
-    public async Task Shutdown()
+    // The stream outlives a successful Init, so a using statement cannot scope its cancellation source. The
+    // source is released once the stream has ended, which is always after Init had its chance to cancel it.
+    private static void DisposeWhenStreamEnds(CancellationTokenSource streamCancellation, Task streamTask)
+    {
+        if (streamTask == null)
+        {
+            streamCancellation.Dispose();
+            return;
+        }
+
+        _ = streamTask.ContinueWith(_ => streamCancellation.Dispose(), TaskScheduler.Default);
+    }
+
+    public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cancellationTokenSource.Cancel();
         try
@@ -87,35 +129,40 @@ internal class InProcessResolver : Resolver
         }
     }
 
-    public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
     }
 
-    private async Task HandleEvents(TaskCompletionSource<bool> tcs)
+    private async Task HandleEvents(InitAttempt attempt, CancellationToken streamCancellationToken)
     {
-        CancellationToken token = _cancellationTokenSource.Token;
-        while (!token.IsCancellationRequested)
+        CancellationToken token = streamCancellationToken;
+        while (!token.IsCancellationRequested && !attempt.IsAbandoned)
         {
             try
             {
@@ -135,10 +182,19 @@ internal class InProcessResolver : Resolver
 
                 while (!token.IsCancellationRequested && await call.ResponseStream.MoveNext(token).ConfigureAwait(false))
                 {
+                    // The read may have completed just as Init was cancelled. Init has then already reported
+                    // the cancellation and a retry may have loaded newer flags, so this stream must neither
+                    // apply the response nor raise events. The claim comes before the response is touched:
+                    // once it succeeds, Init can no longer be cancelled and completes with this outcome.
+                    if (!attempt.TryClaim())
+                    {
+                        return;
+                    }
+
                     var response = call.ResponseStream.Current;
                     var changedFlags = this._core.SetConfigurations(response.FlagConfiguration);
 
-                    tcs.TrySetResult(true);
+                    attempt.Complete();
 
                     // Reset delay backoff on successful response
                     this._eventStreamRetryBackoff = _config.RetryBackoffMs ?? FlagdConfig.RetryBackoffMsDefault;
@@ -163,31 +219,125 @@ internal class InProcessResolver : Resolver
             }
             catch (RpcException)
             {
+                // An abandoned attempt must not report an error state or keep retrying.
+                if (!attempt.TryClaim())
+                {
+                    return;
+                }
+
                 // This is a transient error, so we signal that Init() can complete,
                 // but the provider is in an error state. We will then retry.
                 // Emit the error event first, so that the error state is propagated
                 // before Init() completes. This avoids a race condition where the
                 // provider appears ready but hasn't signaled the error yet.
-                var flagdEvent = new FlagdProviderEvent(ProviderEventTypes.ProviderError, new List<string>(), Structure.Empty);
-                ProviderEvent?.Invoke(this, flagdEvent);
+                try
+                {
+                    var flagdEvent = new FlagdProviderEvent(ProviderEventTypes.ProviderError, new List<string>(), Structure.Empty);
+                    ProviderEvent?.Invoke(this, flagdEvent);
+                }
+                catch (Exception ex)
+                {
+                    // Init can no longer be cancelled once the attempt is claimed, so a throwing handler
+                    // must not leave it waiting.
+                    attempt.Fail(ex);
+                    throw;
+                }
 
-                tcs.TrySetResult(true);
+                attempt.Complete();
 
                 this._eventStreamRetryBackoff = Math.Min(this._eventStreamRetryBackoff * 2, this._maxEventStreamRetryBackoff);
-                await Task.Delay(TimeSpan.FromMilliseconds(this._eventStreamRetryBackoff), token).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(this._eventStreamRetryBackoff), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
             }
             catch (Exception ex)
             {
                 // This is an unexpected and likely non-transient error.
                 // We should fail Init() and stop the event loop.
-                tcs.TrySetException(ex);
+                if (attempt.TryClaim())
+                {
+                    attempt.Fail(ex);
+                }
                 // It would be good to log the exception here.
                 return;
             }
         }
 
-        // If the loop exits cleanly (e.g., via cancellation), ensure the TCS is completed.
-        tcs.TrySetResult(true);
+        // If Init abandoned this attempt, it has already reported the cancellation itself.
+        if (!attempt.TryClaim())
+        {
+            return;
+        }
+
+        // If the loop exits cleanly (e.g., via cancellation), ensure Init is completed.
+        if (token.IsCancellationRequested)
+        {
+            attempt.Cancel();
+        }
+        else
+        {
+            attempt.Complete();
+        }
+    }
+
+    // Decides, for a single Init call, between Init giving up (its token or the resolver was cancelled) and
+    // the sync stream started by that call publishing its first outcome. Exactly one of the two wins:
+    //  - If Init abandons the attempt first, the stream never applies a flag configuration, raises an event
+    //    or completes Init, not even for a response it had already been handed.
+    //  - If the stream claims the attempt first, Init can no longer be cancelled and completes with the
+    //    stream's outcome, so the stream must complete it right after claiming it.
+    private sealed class InitAttempt
+    {
+        private const int Pending = 0;
+        private const int OwnedByStream = 1;
+        private const int Abandoned = 2;
+
+        private readonly TaskCompletionSource<bool> _completion;
+        private int _state;
+
+        internal InitAttempt(TaskCompletionSource<bool> completion)
+        {
+            _completion = completion;
+        }
+
+        internal bool IsAbandoned => Volatile.Read(ref _state) == Abandoned;
+
+        // Called when Init is cancelled. Does nothing once the stream owns the outcome.
+        internal void Abandon()
+        {
+            if (Interlocked.CompareExchange(ref _state, Abandoned, Pending) == Pending)
+            {
+                _completion.TrySetCanceled();
+            }
+        }
+
+        // Called by the stream before it publishes anything or completes Init. Returns false if Init
+        // abandoned the attempt, in which case the stream must stop without any further effect.
+        internal bool TryClaim()
+        {
+            return Interlocked.CompareExchange(ref _state, OwnedByStream, Pending) != Abandoned;
+        }
+
+        // The members below are for the stream only, after TryClaim() returned true.
+        internal void Complete()
+        {
+            _completion.TrySetResult(true);
+        }
+
+        internal void Fail(Exception exception)
+        {
+            _completion.TrySetException(exception);
+        }
+
+        internal void Cancel()
+        {
+            _completion.TrySetCanceled();
+        }
     }
 
     private static Value ExtractValue(Google.Protobuf.WellKnownTypes.Value value)

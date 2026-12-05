@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,6 +16,216 @@ namespace OpenFeature.Providers.Flagd.Test.Resolver.InProcess;
 
 public class InProcessResolverTests
 {
+    [Fact]
+    public async Task Init_CancelledAttemptCanBeRetried_AndSuccessfulStreamOutlivesCallerToken()
+    {
+        var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
+        var firstReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var secondReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var firstStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondWaiting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        firstReader.MoveNext(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            firstStarted.TrySetResult(true);
+            return Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()).ContinueWith(_ => false, TaskScheduler.Default);
+        });
+        var reads = 0;
+        secondReader.Current.Returns(new SyncFlagsResponse { FlagConfiguration = Utils.validFlagConfig });
+        secondReader.MoveNext(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+                return Task.FromResult(true);
+            var token = call.Arg<CancellationToken>();
+            secondWaiting.TrySetResult(token);
+            return Task.Delay(Timeout.Infinite, token).ContinueWith(_ => false, TaskScheduler.Default);
+        });
+        using var firstCall = CreateStreamingCall(firstReader);
+        using var secondCall = CreateStreamingCall(secondReader);
+        client.SyncFlags(Arg.Any<SyncFlagsRequest>(), Arg.Any<Grpc.Core.Metadata>(), null, Arg.Any<CancellationToken>())
+            .Returns(firstCall, secondCall);
+        var resolver = new InProcessResolver(client, FlagdConfig.Builder().Build(), new FlagdCore());
+        using var firstCancellation = new CancellationTokenSource();
+        using var secondCancellation = new CancellationTokenSource();
+        resolver.ProviderEvent += (_, evt) =>
+        {
+            if (evt.EventType == Constant.ProviderEventTypes.ProviderConfigurationChanged)
+                secondCancellation.Cancel();
+        };
+
+        var firstInit = resolver.Init(firstCancellation.Token);
+        await Utils.WaitWithTimeoutAsync(firstStarted.Task);
+        firstCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstInit);
+
+        await Utils.WaitWithTimeoutAsync(resolver.Init(secondCancellation.Token));
+        var streamToken = await Utils.WaitWithTimeoutAsync(secondWaiting.Task);
+        Assert.True(secondCancellation.IsCancellationRequested);
+        Assert.False(streamToken.IsCancellationRequested);
+        await resolver.Shutdown();
+        Assert.True(streamToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Init_CancelledWhileFirstResponseIsBeingApplied_CompletesAndPublishes()
+    {
+        var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
+        var reader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        using var cancellation = new CancellationTokenSource();
+        var reads = 0;
+        reader.MoveNext(Arg.Any<CancellationToken>()).Returns(callInfo =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+                return Task.FromResult(true);
+            return Task.Delay(Timeout.Infinite, callInfo.Arg<CancellationToken>()).ContinueWith(_ => false, TaskScheduler.Default);
+        });
+        // The caller cancels once the stream has accepted the response, but before the response is applied.
+        reader.Current.Returns(_ =>
+        {
+            cancellation.Cancel();
+            return new SyncFlagsResponse { FlagConfiguration = Utils.validFlagConfig };
+        });
+        using var call = CreateStreamingCall(reader);
+        client.SyncFlags(Arg.Any<SyncFlagsRequest>(), Arg.Any<Grpc.Core.Metadata>(), null, Arg.Any<CancellationToken>())
+            .Returns(call);
+        var core = new FlagdCore();
+        var resolver = new InProcessResolver(client, FlagdConfig.Builder().Build(), core);
+        var published = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        resolver.ProviderEvent += (_, evt) =>
+        {
+            if (evt.EventType == Constant.ProviderEventTypes.ProviderConfigurationChanged)
+                published.TrySetResult(true);
+        };
+
+        // An attempt either reports cancellation or publishes, never both. Here the stream got there first.
+        await Utils.WaitWithTimeoutAsync(resolver.Init(cancellation.Token));
+
+        await Utils.WaitWithTimeoutAsync(published.Task);
+        Assert.Equal(new[] { "validFlag" }, core.GetFlagKeys());
+        await resolver.Shutdown();
+    }
+
+    [Fact]
+    public async Task Init_CancelledAttempt_DoesNotApplyLateResponseOverRetry()
+    {
+        const string retryFlagConfig = @"{ ""flags"": { ""retryFlag"": { ""state"": ""ENABLED"", ""variants"": { ""on"": true, ""off"": false }, ""defaultVariant"": ""on"" } } }";
+        var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
+        var cancelledReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var retryReader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var cancelledReadStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cancelledReader.Current.Returns(new SyncFlagsResponse { FlagConfiguration = Utils.validFlagConfig });
+        cancelledReader.MoveNext(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            cancelledReadStarted.TrySetResult(true);
+            return cancelledRead.Task;
+        });
+        var retryReads = 0;
+        retryReader.Current.Returns(new SyncFlagsResponse { FlagConfiguration = retryFlagConfig });
+        retryReader.MoveNext(Arg.Any<CancellationToken>()).Returns(callInfo =>
+        {
+            if (Interlocked.Increment(ref retryReads) == 1)
+                return Task.FromResult(true);
+            return Task.Delay(Timeout.Infinite, callInfo.Arg<CancellationToken>()).ContinueWith(_ => false, TaskScheduler.Default);
+        });
+        using var cancelledCall = CreateStreamingCall(cancelledReader);
+        using var retryCall = CreateStreamingCall(retryReader);
+        client.SyncFlags(Arg.Any<SyncFlagsRequest>(), Arg.Any<Grpc.Core.Metadata>(), null, Arg.Any<CancellationToken>())
+            .Returns(cancelledCall, retryCall);
+        var core = new FlagdCore();
+        var resolver = new InProcessResolver(client, FlagdConfig.Builder().Build(), core);
+        var events = new ConcurrentQueue<FlagdProviderEvent>();
+        var retryPublished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        resolver.ProviderEvent += (_, evt) =>
+        {
+            events.Enqueue(evt);
+            retryPublished.TrySetResult(true);
+        };
+        using var cancellation = new CancellationTokenSource();
+
+        // The first attempt is cancelled while its stream still has a read outstanding.
+        var cancelledInit = resolver.Init(cancellation.Token);
+        await Utils.WaitWithTimeoutAsync(cancelledReadStarted.Task);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(cancelledInit));
+        // Taken before the retry starts a stream of its own.
+        var cancelledStream = resolver.GetLatestStreamTask();
+
+        // The retry loads its own configuration.
+        await Utils.WaitWithTimeoutAsync(resolver.Init());
+        await Utils.WaitWithTimeoutAsync(retryPublished.Task);
+
+        // Only now does the cancelled attempt's read complete with a response. Its stream stops once it has
+        // handled that response, so nothing more can come from it after the wait.
+        Assert.False(cancelledStream.IsCompleted);
+        cancelledRead.SetResult(true);
+        await Utils.WaitWithTimeoutAsync(cancelledStream);
+
+        Assert.Equal(new[] { "retryFlag" }, core.GetFlagKeys());
+        Assert.Single(events);
+        await resolver.Shutdown();
+    }
+
+    [Fact]
+    public async Task Init_CancelledAttempt_DoesNotRaiseErrorForLateStreamFailure()
+    {
+        var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
+        var reader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        var readStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.MoveNext(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            readStarted.TrySetResult(true);
+            return read.Task;
+        });
+        using var call = CreateStreamingCall(reader);
+        client.SyncFlags(Arg.Any<SyncFlagsRequest>(), Arg.Any<Grpc.Core.Metadata>(), null, Arg.Any<CancellationToken>())
+            .Returns(call);
+        var resolver = new InProcessResolver(client, FlagdConfig.Builder().Build(), new FlagdCore());
+        var events = new ConcurrentQueue<FlagdProviderEvent>();
+        resolver.ProviderEvent += (_, evt) => events.Enqueue(evt);
+        using var cancellation = new CancellationTokenSource();
+
+        var cancelledInit = resolver.Init(cancellation.Token);
+        await Utils.WaitWithTimeoutAsync(readStarted.Task);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(cancelledInit));
+        var cancelledStream = resolver.GetLatestStreamTask();
+
+        // Only now does the cancelled attempt's read fail with a transient error. Its stream stops once it has
+        // handled that error, so nothing more can come from it after the wait.
+        Assert.False(cancelledStream.IsCompleted);
+        read.SetException(new RpcException(new Status(StatusCode.Unavailable, "Unable to fetch flags")));
+        await Utils.WaitWithTimeoutAsync(cancelledStream);
+
+        Assert.Empty(events);
+        await resolver.Shutdown();
+    }
+
+    [Fact]
+    public async Task Init_WhenErrorHandlerThrows_FailsInsteadOfHanging()
+    {
+        var client = Substitute.For<FlagSyncService.FlagSyncServiceClient>();
+        var reader = Substitute.For<IAsyncStreamReader<SyncFlagsResponse>>();
+        reader.MoveNext(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<bool>(new RpcException(new Status(StatusCode.Unavailable, "Unable to fetch flags"))));
+        using var call = CreateStreamingCall(reader);
+        client.SyncFlags(Arg.Any<SyncFlagsRequest>(), Arg.Any<Grpc.Core.Metadata>(), null, Arg.Any<CancellationToken>())
+            .Returns(call);
+        var resolver = new InProcessResolver(client, FlagdConfig.Builder().Build(), new FlagdCore());
+        resolver.ProviderEvent += (_, _) => throw new InvalidOperationException("The handler failed.");
+
+        // Init can no longer be cancelled once its stream reports the error, so the failing handler has to fail it.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Utils.WaitWithTimeoutAsync(resolver.Init()));
+        await resolver.Shutdown();
+    }
+
+    // The tests dispose the calls they create, which needs a dispose action: disposing a call that was created
+    // without one throws.
+    private static AsyncServerStreamingCall<SyncFlagsResponse> CreateStreamingCall(IAsyncStreamReader<SyncFlagsResponse> reader)
+    {
+        return new AsyncServerStreamingCall<SyncFlagsResponse>(reader, null, null, null, () => { });
+    }
+
     [Fact]
     public async Task HandleEvents_CallsFlagdProviderEventHandler()
     {
