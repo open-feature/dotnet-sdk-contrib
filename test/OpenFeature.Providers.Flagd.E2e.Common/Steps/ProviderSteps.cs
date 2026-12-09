@@ -21,7 +21,7 @@ public class ProviderSteps
     [Given(@"a {} flagd provider")]
     public async Task GivenAStableProvider(string providerType)
     {
-        var api = this._state.Api = Api.Instance;
+        var api = this._state.Api = OpenFeature.Api.Instance;
         var config = "default";
 
         var resolverType = this._state.ProviderResolverType
@@ -78,7 +78,7 @@ public class ProviderSteps
         var flagdProvider = new FlagdProvider(builder.Build());
         await api.SetProviderAsync(flagdProvider).ConfigureAwait(false);
 
-        this._state.Client = Api.Instance.GetClient("TestClient", "1.0.0");
+        this._state.Client = OpenFeature.Api.Instance.GetClient("TestClient", "1.0.0");
     }
 
     private static async Task StartFlagdTestBedAsync(string config, string host)
