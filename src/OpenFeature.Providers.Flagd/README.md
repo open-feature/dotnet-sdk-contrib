@@ -181,6 +181,7 @@ The URI of the flagd server to which the `flagd Provider` connects to can either
 | Retry backoff (ms)           | FLAGD_RETRY_BACKOFF_MS                                     | number  | 1000                                    |                         |
 | Retry backoff max (ms)       | FLAGD_RETRY_BACKOFF_MAX_MS                                 | number  | 12000                                   |                         |
 | Logger                       | n/a                                                        | n/a     |                                         |                         |
+| Evaluator (experimental)     | n/a                                                        | n/a     | `FlagdCore`                             |                         |
 
 > **Note:** The `retryBackoffMs` and `retryBackoffMaxMs` settings control the exponential backoff behavior for stream reconnection in the RPC and in-process resolvers. The backoff starts at `retryBackoffMs` and doubles on each retry, up to a maximum of `retryBackoffMaxMs`. Per the [flagd provider specification](https://flagd.dev/reference/specifications/providers/#stream-reconnection), the default maximum is 12000ms (12 seconds).
 
@@ -361,3 +362,21 @@ var flagdConfig = new FlagdConfigBuilder()
     .WithDeadlineMs(60000)
     .Build();
 ```
+
+## Custom evaluator (experimental)
+
+The in-process and file resolvers evaluate flags with `FlagdCore` from
+[OpenFeature.Providers.Flagd.Core](https://www.nuget.org/packages/OpenFeature.Providers.Flagd.Core). Any other
+implementation of `IFlagdEvaluator` from
+[OpenFeature.Providers.Flagd.Api](https://www.nuget.org/packages/OpenFeature.Providers.Flagd.Api) can be used instead:
+
+```csharp
+var flagdConfig = new FlagdConfigBuilder()
+    .WithResolverType(ResolverType.IN_PROCESS)
+    .WithEvaluatorFactory(() => new MyEvaluator())
+    .Build();
+```
+
+The provider calls the factory once, when it is constructed. `WithEvaluator(evaluator)` takes an instance instead;
+an evaluator holds the flags of one provider, so do not share an instance between providers. The RPC resolver
+ignores this option.
