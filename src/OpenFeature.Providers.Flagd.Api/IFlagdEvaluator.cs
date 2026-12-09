@@ -29,8 +29,12 @@ namespace OpenFeature.Providers.Flagd.Api;
 /// <list type="bullet">
 /// <item><description>a disabled flag resolves to the caller's default value with reason
 /// <see cref="Constant.Reason.Disabled"/>;</description></item>
-/// <item><description>a flag without a default variant, whose targeting does not select a variant, resolves to the
-/// caller's default value with reason <see cref="Constant.Reason.Default"/> and no variant;</description></item>
+/// <item><description>"no value": a flag whose targeting selects no variant (no targeting, or a rule that returns
+/// <c>null</c>) and that has no default variant resolves to the caller's default value with reason
+/// <see cref="Constant.Reason.Default"/> and no variant. The evaluator receives the default value and returns that
+/// result itself, as in the Java flagd-api, so the provider passes it through unchanged. A rule that returns
+/// <c>null</c> for a flag that does have a default variant resolves to that variant with reason
+/// <see cref="Constant.Reason.Default"/>;</description></item>
 /// <item><description>the flag metadata, when returned, contains the flag set metadata, overridden by the flag's
 /// own metadata.</description></item>
 /// </list>
