@@ -4,6 +4,7 @@
     <Project Path="src/OpenFeature.Contrib.Providers.EnvVar/OpenFeature.Contrib.Providers.EnvVar.csproj" />
     <Project Path="src/OpenFeature.Contrib.Providers.FeatureManagement/OpenFeature.Contrib.Providers.FeatureManagement.csproj" />
     <Project Path="src/OpenFeature.Providers.Flagd.Api/OpenFeature.Providers.Flagd.Api.csproj" />
+    <Project Path="src/OpenFeature.Providers.Flagd.Api.Testkit/OpenFeature.Providers.Flagd.Api.Testkit.csproj" />
     <Project Path="src/OpenFeature.Providers.Flagd.Core/OpenFeature.Providers.Flagd.Core.csproj" />
     <Project Path="src/OpenFeature.Providers.Flagd/OpenFeature.Providers.Flagd.csproj" />
     <Project Path="src/OpenFeature.Contrib.Providers.Flagsmith/OpenFeature.Contrib.Providers.Flagsmith.csproj" />
@@ -18,6 +19,7 @@
     <Project Path="test/OpenFeature.Contrib.Providers.EnvVar.Test/OpenFeature.Contrib.Providers.EnvVar.Test.csproj" />
     <Project Path="test/OpenFeature.Contrib.Providers.FeatureManagement.Test/OpenFeature.Contrib.Providers.FeatureManagement.Test.csproj" />
     <Project Path="test/OpenFeature.Providers.Flagd.Api.Test/OpenFeature.Providers.Flagd.Api.Test.csproj" />
+    <Project Path="test/OpenFeature.Providers.Flagd.Api.Testkit.Test/OpenFeature.Providers.Flagd.Api.Testkit.Test.csproj" />
     <Project Path="test/OpenFeature.Providers.Flagd.Core.Test/OpenFeature.Providers.Flagd.Core.Test.csproj" />
     <Project Path="test/OpenFeature.Providers.Flagd.E2e.Common/OpenFeature.Providers.Flagd.E2e.Common.csproj" />
     <Project Path="test/OpenFeature.Providers.Flagd.E2e.ProcessTest/OpenFeature.Providers.Flagd.E2e.ProcessTest.csproj" />
