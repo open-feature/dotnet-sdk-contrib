@@ -35,3 +35,7 @@
 [submodule "src/OpenFeature.Providers.Flagd.Core/schemas"]
 	path = src/OpenFeature.Providers.Flagd.Core/schemas
 	url = https://github.com/open-feature/flagd-schemas.git
+[submodule "src/OpenFeature.Providers.Flagd.Api.Testkit/flagd-testbed"]
+	path = src/OpenFeature.Providers.Flagd.Api.Testkit/flagd-testbed
+	url = https://github.com/open-feature/flagd-testbed.git
+	branch = v3.12.0

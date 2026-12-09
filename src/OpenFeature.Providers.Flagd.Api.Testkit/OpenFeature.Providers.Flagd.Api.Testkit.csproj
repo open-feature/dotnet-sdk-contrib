@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\build\Flagd.props" />
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net462;net8.0;net9.0;net10.0</TargetFrameworks>
+    <PackageId>OpenFeature.Providers.Flagd.Api.Testkit</PackageId>
+    <VersionNumber>0.0.1</VersionNumber> <!--x-release-please-version -->
+    <VersionPrefix>$(VersionNumber)</VersionPrefix>
+    <AssemblyVersion>$(VersionNumber)</AssemblyVersion>
+    <FileVersion>$(VersionNumber)</FileVersion>
+    <Description>Conformance testkit for IFlagdEvaluator implementations: runs the flagd-testbed evaluator Gherkin features, which it embeds, against an evaluator</Description>
+    <Authors>OpenFeature Authors</Authors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>$(PackageTags)flagd;testkit;conformance;</PackageTags>
+  </PropertyGroup>
+
+  <PropertyGroup Label="SourceLink">
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- The flagd-testbed submodule, pinned in .gitmodules, supplies the features and flags. -->
+    <FlagdTestbedDir>$(MSBuildThisFileDirectory)flagd-testbed\</FlagdTestbedDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- make the internal methods visble to our test project -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>$(MSBuildProjectName).Test</_Parameter1>
+    </AssemblyAttribute>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- The evaluator features and flags of the flagd-testbed are embedded, so consumers need no submodule. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(FlagdTestbedDir)evaluator\gherkin\*.feature" LogicalName="features/%(Filename)%(Extension)" Link="Resources\features\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(FlagdTestbedDir)evaluator\flags\*.json" LogicalName="flags/%(Filename)%(Extension)" Link="Resources\flags\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(FlagdTestbedDir)version.txt" LogicalName="testbed-version.txt" Link="Resources\testbed-version.txt" />
+  </ItemGroup>
+
+  <Target Name="CheckFlagdTestbed" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(FlagdTestbedDir)evaluator\gherkin')"
+           Text="The flagd-testbed submodule is missing. Run: git submodule update --init src/OpenFeature.Providers.Flagd.Api.Testkit/flagd-testbed" />
+  </Target>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenFeature.Providers.Flagd.Api\OpenFeature.Providers.Flagd.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gherkin" Version="43.1.0" />
+    <PackageReference Include="OpenFeature" Version="$(OpenFeatureVersion)" />
+  </ItemGroup>
+</Project>
