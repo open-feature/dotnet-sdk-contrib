@@ -15,7 +15,7 @@ using System.Net.Sockets; // needed for unix sockets
 #endif
 using Grpc.Core;
 using OpenFeature.Constant;
-using OpenFeature.Providers.Flagd.Core;
+using OpenFeature.Providers.Flagd.Api;
 using OpenFeature.Providers.Flagd.Utils;
 using OpenFeature.Flagd.Grpc.Sync;
 using OpenFeature.Model;
@@ -27,7 +27,7 @@ internal class InProcessResolver : Resolver
 {
     readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
     private readonly FlagSyncService.FlagSyncServiceClient _client;
-    private readonly FlagdCore _core;
+    private readonly IFlagdEvaluator _evaluator;
     private int _eventStreamRetryBackoff;
     private readonly int _maxEventStreamRetryBackoff;
     private readonly FlagdConfig _config;
@@ -35,9 +35,9 @@ internal class InProcessResolver : Resolver
 
     public event EventHandler<FlagdProviderEvent> ProviderEvent;
 
-    internal InProcessResolver(FlagdConfig config, FlagdCore core)
+    internal InProcessResolver(FlagdConfig config, IFlagdEvaluator evaluator)
     {
-        this._core = core;
+        this._evaluator = evaluator;
         this._config = config;
         this._client = this.BuildClient(config, channel => new FlagSyncService.FlagSyncServiceClient(channel));
 
@@ -49,15 +49,15 @@ internal class InProcessResolver : Resolver
     internal InProcessResolver(
         FlagSyncService.FlagSyncServiceClient client,
         FlagdConfig config,
-        FlagdCore core)
-            : this(config, core)
+        IFlagdEvaluator evaluator)
+            : this(config, evaluator)
     {
         this._client = client;
     }
 
     public async Task Init()
     {
-        await _core.InitializeAsync().ConfigureAwait(false);
+        await _evaluator.InitializeAsync().ConfigureAwait(false);
 
         // RunContinuationsAsynchronously is required: this TCS is completed from inside
         // the HandleEvents stream-reading loop (on the first received message). Without
@@ -89,27 +89,27 @@ internal class InProcessResolver : Resolver
 
     public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null)
     {
-        return Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
+        return Task.FromResult(_evaluator.ResolveBoolean(flagKey, defaultValue, context));
     }
 
     public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null)
     {
-        return Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
+        return Task.FromResult(_evaluator.ResolveString(flagKey, defaultValue, context));
     }
 
     public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null)
     {
-        return Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
+        return Task.FromResult(_evaluator.ResolveInteger(flagKey, defaultValue, context));
     }
 
     public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null)
     {
-        return Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
+        return Task.FromResult(_evaluator.ResolveDouble(flagKey, defaultValue, context));
     }
 
     public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null)
     {
-        return Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
+        return Task.FromResult(_evaluator.ResolveStructure(flagKey, defaultValue, context));
     }
 
     private async Task HandleEvents(TaskCompletionSource<bool> tcs)
@@ -136,7 +136,7 @@ internal class InProcessResolver : Resolver
                 while (!token.IsCancellationRequested && await call.ResponseStream.MoveNext(token).ConfigureAwait(false))
                 {
                     var response = call.ResponseStream.Current;
-                    var changedFlags = this._core.SetConfigurations(response.FlagConfiguration);
+                    var changedFlags = this._evaluator.SetConfigurations(response.FlagConfiguration);
 
                     tcs.TrySetResult(true);
 

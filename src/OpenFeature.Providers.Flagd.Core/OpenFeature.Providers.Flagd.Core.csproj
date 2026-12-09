@@ -34,6 +34,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OpenFeature.Providers.Flagd.Api\OpenFeature.Providers.Flagd.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="schemas\json\flags.json" Link="Resources\flags.json" />
     <EmbeddedResource Include="schemas\json\targeting.json" Link="Resources\targeting.json" />
   </ItemGroup>
