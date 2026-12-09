@@ -51,9 +51,13 @@ public interface IFlagdEvaluator
 - `SetConfigurations` replaces the flag configuration and returns the keys of the flags that were added, removed or
   changed; the provider emits `PROVIDER_CONFIGURATION_CHANGED` with them. It throws `ParseErrorException` for a
   configuration it cannot parse and keeps the previous one.
-- The `Resolve*` methods return the provider's result directly: the caller's default value with reason `DISABLED` for a
-  disabled flag, and with reason `DEFAULT` and no variant for a flag without a default variant. Evaluation errors are
-  thrown as `FeatureProviderException` with the `ErrorType` (`FlagNotFound`, `TypeMismatch`, `ParseError`, `General`).
+- The `Resolve*` methods return the provider's result directly. A disabled flag resolves to the caller's default value
+  with reason `DISABLED`. Evaluation errors are thrown as `FeatureProviderException` with the `ErrorType`
+  (`FlagNotFound`, `TypeMismatch`, `ParseError`, `General`).
+- **No value.** When targeting selects no variant (no targeting, or a rule that returns `null`) and the flag has no
+  default variant, the evaluator returns the caller's default value with reason `DEFAULT` and no variant. As in the
+  Java flagd-api, the evaluator receives the default value and produces that result itself. A rule that returns `null` for a flag that has
+  a default variant resolves to that variant with reason `DEFAULT`.
 - Implementations must be safe for concurrent use: flags are resolved while new configurations are set.
 
 ## Using a custom evaluator with the flagd provider
