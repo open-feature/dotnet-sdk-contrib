@@ -72,3 +72,8 @@ await Api.Instance.SetProviderAsync(new FlagdProvider(config));
 ```
 
 The option applies to the `IN_PROCESS` and `FILE` resolvers; without it, the provider uses `FlagdCore`.
+
+## Testing an implementation
+
+[OpenFeature.Providers.Flagd.Api.Testkit](https://www.nuget.org/packages/OpenFeature.Providers.Flagd.Api.Testkit) runs
+the flagd-testbed's evaluator features against an `IFlagdEvaluator`.

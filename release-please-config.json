@@ -23,6 +23,16 @@
         "OpenFeature.Providers.Flagd.Api.csproj"
       ]
     },
+    "src/OpenFeature.Providers.Flagd.Api.Testkit": {
+      "package-name": "OpenFeature.Providers.Flagd.Api.Testkit",
+      "release-type": "simple",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "versioning": "default",
+      "extra-files": [
+        "OpenFeature.Providers.Flagd.Api.Testkit.csproj"
+      ]
+    },
     "src/OpenFeature.Providers.Flagd.Core": {
       "package-name": "OpenFeature.Providers.Flagd.Core",
       "release-type": "simple",
