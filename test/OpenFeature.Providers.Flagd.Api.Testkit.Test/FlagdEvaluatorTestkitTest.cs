@@ -13,7 +13,7 @@ public class FlagdEvaluatorTestkitTest
     [Fact]
     public void EmbedsTheEvaluatorFeaturesOfThePinnedTestbed()
     {
-        Assert.Equal("3.12.0", FlagdEvaluatorTestkit.TestbedVersion);
+        Assert.Equal("4.0.0-beta.3", FlagdEvaluatorTestkit.TestbedVersion);
         Assert.Contains("evaluation.feature", FlagdEvaluatorTestkit.FeatureFiles);
         Assert.Contains("fractional.feature", FlagdEvaluatorTestkit.FeatureFiles);
         Assert.StartsWith("Feature:", FlagdEvaluatorTestkit.ReadFeature("evaluation.feature"));
