@@ -48,6 +48,8 @@
     <PackageReference Include="Semver" Version="3.0.0" />
     <PackageReference Include="System.Formats.Cbor" Version="8.0.2" />
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" Condition="'$(TargetFramework)' == 'netstandard2.0'" />
+    <!-- override vulnerable transitive version from Json.More.Net (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" Condition="'$(TargetFramework)' == 'netstandard2.0' Or '$(TargetFramework)' == 'net462'" />
     <PackageReference Include="OpenFeature" Version="$(OpenFeatureVersion)" />
   </ItemGroup>
 </Project>
