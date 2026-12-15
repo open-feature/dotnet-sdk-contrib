@@ -23,6 +23,9 @@ internal class FileBasedResolver : Resolver
     private readonly TimeSpan? _fileChangePollingInterval;
     private readonly Func<IFileWatcher> _fileWatcherFactory;
     private readonly object _lifecycleLock = new object();
+    // Serializes reading the file and applying it, so that a reload which read older content cannot overwrite
+    // newer flags applied by an overlapping reload (for example the startup replay and a watcher event).
+    private readonly object _loadLock = new object();
     private readonly HashSet<Task> _pendingInits = new HashSet<Task>();
     private IDisposable _fileWatcher;
     private Task _shutdownTask;
@@ -317,6 +320,14 @@ internal class FileBasedResolver : Resolver
     }
 
     private List<string> LoadFlags()
+    {
+        lock (_loadLock)
+        {
+            return LoadFlagsCore();
+        }
+    }
+
+    private List<string> LoadFlagsCore()
     {
         string flagJson;
 
