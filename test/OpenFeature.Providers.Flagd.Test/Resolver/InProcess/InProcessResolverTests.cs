@@ -55,7 +55,8 @@ public class InProcessResolverTests
         var firstInit = resolver.Init(firstCancellation.Token);
         await Utils.WaitWithTimeoutAsync(firstStarted.Task);
         firstCancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstInit);
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstInit);
+        Assert.Equal(firstCancellation.Token, exception.CancellationToken);
 
         await Utils.WaitWithTimeoutAsync(resolver.Init(secondCancellation.Token));
         var streamToken = await Utils.WaitWithTimeoutAsync(secondWaiting.Task);

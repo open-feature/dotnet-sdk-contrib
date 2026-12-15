@@ -74,6 +74,12 @@ internal class FileBasedResolver : Resolver
                 await InitCoreAsync(initCancellation.Token).ConfigureAwait(false);
             }
         }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested && ex.CancellationToken != cancellationToken)
+        {
+            // The linked token (or the shutdown check) raised the cancellation; report it against the caller's token
+            // so callers can recognise their own cancellation.
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+        }
         finally
         {
             CompleteInit(initDone);
@@ -101,7 +107,9 @@ internal class FileBasedResolver : Resolver
             var flagKeys = LoadFlags();
             cancellationToken.ThrowIfCancellationRequested();
 
-            watcher = CreateFileWatcher();
+            var registration = new WatcherRegistration();
+            watcher = CreateFileWatcher(registration);
+            bool changedDuringStartup;
             lock (_lifecycleLock)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -109,6 +117,8 @@ internal class FileBasedResolver : Resolver
                     throw new OperationCanceledException("The resolver is shutting down.");
                 _fileWatcher = watcher;
                 watcher = null;
+                registration.Committed = true;
+                changedDuringStartup = registration.ChangedBeforeCommit;
             }
 
             _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
@@ -119,6 +129,10 @@ internal class FileBasedResolver : Resolver
                 Structure.Empty);
 
             RaiseEvent(flagdEvent);
+
+            // A change the watcher saw before it was published was held back; apply it now.
+            if (changedDuringStartup)
+                ReloadFlags(DateTime.UtcNow);
         }
         catch (OperationCanceledException)
         {
@@ -200,7 +214,7 @@ internal class FileBasedResolver : Resolver
         }
 
         var cancellationTaskSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = cancellationToken.Register(() => cancellationTaskSource.TrySetCanceled());
+        using var registration = cancellationToken.Register(() => cancellationTaskSource.TrySetCanceled(cancellationToken));
         var completedTask = await Task.WhenAny(task, cancellationTaskSource.Task).ConfigureAwait(false);
 
         if (completedTask == cancellationTaskSource.Task)
@@ -340,7 +354,7 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    private IFileWatcher CreateFileWatcher()
+    private IFileWatcher CreateFileWatcher(WatcherRegistration registration)
     {
         IFileWatcher fileWatcher;
 
@@ -359,7 +373,7 @@ internal class FileBasedResolver : Resolver
             fileWatcher = new FileSystemMtimeWatcher(_filePath, _logger, _fileChangePollingInterval);
         }
 
-        fileWatcher.FileChanged += OnFileChanged;
+        fileWatcher.FileChanged += (_, e) => OnFileChanged(registration, e);
         try
         {
             fileWatcher.Start();
@@ -372,11 +386,27 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    private void OnFileChanged(object sender, FileChangedEventArgs e)
+    private void OnFileChanged(WatcherRegistration registration, FileChangedEventArgs e)
+    {
+        // Init publishes the watcher under the same lock. Until then, a change must not load flags or raise events:
+        // if Init is cancelled, the watcher is discarded and the provider must not have reported readiness.
+        lock (_lifecycleLock)
+        {
+            if (!registration.Committed)
+            {
+                registration.ChangedBeforeCommit = true;
+                return;
+            }
+        }
+
+        ReloadFlags(e.LastModified);
+    }
+
+    private void ReloadFlags(DateTime lastModified)
     {
         try
         {
-            _logger?.LogInformation("File '{FilePath}' content change detected at {LastModified}.", _filePath, e.LastModified);
+            _logger?.LogInformation("File '{FilePath}' content change detected at {LastModified}.", _filePath, lastModified);
 
             var flagKeys = LoadFlags();
 
@@ -398,5 +428,13 @@ internal class FileBasedResolver : Resolver
 
             RaiseEvent(flagdEvent);
         }
+    }
+
+    // Tracks whether Init published a watcher, and whether that watcher saw a change before it was published.
+    // Both fields are guarded by _lifecycleLock.
+    private sealed class WatcherRegistration
+    {
+        internal bool Committed;
+        internal bool ChangedBeforeCommit;
     }
 }

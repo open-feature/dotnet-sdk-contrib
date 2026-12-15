@@ -456,6 +456,21 @@ public class RpcResolverTests
             Arg.Is<DateTime?>(d => d >= deadlineBefore && d <= deadlineAfter), cts.Token);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ResolveValueAsync_WithNonPositiveDeadline_SendsNoDeadline(int deadlineMs)
+    {
+        var mockGrpcClient = Substitute.For<Service.ServiceClient>();
+        mockGrpcClient.ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(CreateRpcResponse(new ResolveBooleanResponse()));
+        var resolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().WithDeadlineMs(deadlineMs).Build(), null);
+
+        await resolver.ResolveBooleanValueAsync("bool", false);
+
+        _ = mockGrpcClient.Received(1).ResolveBooleanAsync(Arg.Any<ResolveBooleanRequest>(), null, null, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task ResolveValueAsync_HonorsAlreadyCancelledCallerForAllRpcCalls()
     {

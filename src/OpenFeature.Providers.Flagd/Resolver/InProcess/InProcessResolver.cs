@@ -89,6 +89,13 @@ internal class InProcessResolver : Resolver
             Volatile.Write(ref _latestStreamTask, streamTask);
             await initComplete.Task.ConfigureAwait(false);
         }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested && ex.CancellationToken != cancellationToken)
+        {
+            // Abandoning the attempt and the linked token both cancel without the caller's token; report the
+            // cancellation against it so callers can recognise their own cancellation.
+            streamCancellation.Cancel();
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+        }
         catch
         {
             streamCancellation.Cancel();

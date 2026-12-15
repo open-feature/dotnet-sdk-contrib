@@ -56,14 +56,17 @@ public class FileBasedResolverTests : IDisposable
         var resolver = new FileBasedResolver(_logger, CreateTempFlagFile(Utils.validFlagConfig), new FlagdCore(),
             fileWatcherFactory: () => watcher);
         using var cancellation = new CancellationTokenSource();
-        var ready = false;
-        resolver.ProviderEvent += (_, evt) => ready |= evt.EventType == ProviderEventTypes.ProviderReady;
+        var events = 0;
+        resolver.ProviderEvent += (_, evt) => Interlocked.Increment(ref events);
 
         var init = Task.Run(() => resolver.Init(cancellation.Token));
         await Utils.WaitWithTimeoutAsync(watcher.Started.Task);
         Task shutdownTask = null;
         try
         {
+            // A change seen by the watcher before Init publishes it must not load flags or raise events, since the
+            // provider would turn that event into ProviderReady.
+            watcher.RaiseFileChanged();
             if (shutdown)
             {
                 // Shutdown has to wait for the watcher that Init is still starting.
@@ -86,9 +89,39 @@ public class FileBasedResolverTests : IDisposable
             Assert.Equal(1, watcher.DisposeCount);
         }
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init);
-        Assert.False(ready);
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => init);
+        if (!shutdown)
+            Assert.Equal(cancellation.Token, exception.CancellationToken);
+        Assert.Equal(0, events);
         Assert.Equal(1, watcher.DisposeCount);
+        await resolver.Shutdown();
+    }
+
+    [Fact]
+    public async Task Init_WatcherChangeBeforePublish_IsAppliedAfterReady()
+    {
+        using var releaseStart = new ManualResetEventSlim();
+        var watcher = new TestWatcher(releaseStart);
+        watcher.FinishDisposal();
+        var resolver = new FileBasedResolver(_logger, CreateTempFlagFile(Utils.validFlagConfig), new FlagdCore(),
+            fileWatcherFactory: () => watcher);
+        var events = new System.Collections.Concurrent.ConcurrentQueue<ProviderEventTypes>();
+        resolver.ProviderEvent += (_, evt) => events.Enqueue(evt.EventType);
+
+        var init = Task.Run(() => resolver.Init());
+        await Utils.WaitWithTimeoutAsync(watcher.Started.Task);
+        try
+        {
+            watcher.RaiseFileChanged();
+            Assert.Empty(events);
+        }
+        finally
+        {
+            releaseStart.Set();
+        }
+
+        await Utils.WaitWithTimeoutAsync(init);
+        Assert.Equal(new[] { ProviderEventTypes.ProviderReady, ProviderEventTypes.ProviderConfigurationChanged }, events.ToArray());
         await resolver.Shutdown();
     }
 
@@ -99,7 +132,8 @@ public class FileBasedResolverTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         var init = resolver.Init(cancellation.Token);
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(init));
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Utils.WaitWithTimeoutAsync(init));
+        Assert.Equal(cancellation.Token, exception.CancellationToken);
         await resolver.Shutdown();
     }
 
@@ -115,7 +149,8 @@ public class FileBasedResolverTests : IDisposable
         var firstShutdown = resolver.Shutdown(cancellation.Token);
         await Utils.WaitWithTimeoutAsync(watcher.Disposing.Task);
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstShutdown);
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstShutdown);
+        Assert.Equal(cancellation.Token, exception.CancellationToken);
         var secondShutdown = resolver.Shutdown();
         Assert.False(secondShutdown.IsCompleted);
         Assert.Equal(1, watcher.DisposeCount);
@@ -136,11 +171,9 @@ public class FileBasedResolverTests : IDisposable
 
         public TestWatcher(ManualResetEventSlim releaseStart = null) => _releaseStart = releaseStart;
 
-        public event EventHandler<FileChangedEventArgs> FileChanged
-        {
-            add { }
-            remove { }
-        }
+        public event EventHandler<FileChangedEventArgs> FileChanged;
+
+        public void RaiseFileChanged() => FileChanged?.Invoke(this, new FileChangedEventArgs("flags.json", DateTime.UtcNow));
 
         public void Start()
         {

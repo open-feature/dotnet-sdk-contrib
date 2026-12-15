@@ -84,12 +84,13 @@ public sealed class FlagdProvider : FeatureProvider
             if (string.IsNullOrWhiteSpace(_config.OfflineFlagSourcePath))
                 throw new ArgumentException("OfflineFlagSourcePath must be set when using ResolverType.FILE");
 
+            var deadlineMs = _config.DeadlineMs;
             _resolver = new FileBasedResolver(
                 _config.Logger,
                 _config.OfflineFlagSourcePath,
                 CreateCore(_config),
                 _config.UseHashFileChangeDetection,
-                _config.DeadlineMs.HasValue ? TimeSpan.FromMilliseconds(_config.DeadlineMs.Value) : (TimeSpan?)null,
+                deadlineMs.HasValue ? TimeSpan.FromMilliseconds(deadlineMs.Value) : (TimeSpan?)null,
                 _config.OfflinePollIntervalMs.HasValue ? TimeSpan.FromMilliseconds(_config.OfflinePollIntervalMs.Value) : (TimeSpan?)null);
         }
         else

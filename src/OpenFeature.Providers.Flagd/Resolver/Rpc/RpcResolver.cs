@@ -240,8 +240,10 @@ internal class RpcResolver : Resolver
 
     private DateTime? GetDeadline()
     {
-        return _config.DeadlineMs.HasValue
-            ? DateTime.UtcNow.AddMilliseconds(_config.DeadlineMs.Value)
+        // Read the setting once: it is mutable. Zero or negative means no deadline, as with FLAGD_DEADLINE_MS.
+        var deadlineMs = _config.DeadlineMs;
+        return deadlineMs > 0
+            ? DateTime.UtcNow.AddMilliseconds(deadlineMs.Value)
             : null;
     }
 
