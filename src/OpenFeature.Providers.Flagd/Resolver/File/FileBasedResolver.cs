@@ -21,14 +21,8 @@ internal class FileBasedResolver : Resolver
     private readonly ILogger _logger;
     private readonly bool _useHashFileChangeDetection;
     private readonly TimeSpan? _fileChangePollingInterval;
-    private readonly Func<IFileWatcher> _fileWatcherFactory;
-    private readonly object _lifecycleLock = new object();
-    // Serializes reading the file and applying it, so that a reload which read older content cannot overwrite
-    // newer flags applied by an overlapping reload (for example the startup replay and a watcher event).
-    private readonly object _loadLock = new object();
-    private readonly HashSet<Task> _pendingInits = new HashSet<Task>();
     private IDisposable _fileWatcher;
-    private Task _shutdownTask;
+    private Task _fileExistTask;
 
     internal static readonly TimeSpan DefaultWaitForFileReadyInterval = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan WaitForFileReadyPollingInterval = TimeSpan.FromSeconds(1);
@@ -39,8 +33,7 @@ internal class FileBasedResolver : Resolver
         FlagdCore core,
         bool useHashFileChangeDetection = false,
         TimeSpan? waitForFileReadyInterval = null,
-        TimeSpan? fileChangePollingInterval = null,
-        Func<IFileWatcher> fileWatcherFactory = null)
+        TimeSpan? fileChangePollingInterval = null)
     {
         if (!IsFilePathValid(filePath))
             throw new ArgumentException($"The provided file path '{filePath}' is not valid.", nameof(filePath));
@@ -51,78 +44,21 @@ internal class FileBasedResolver : Resolver
         _fileWatcherWaitForFileReadyInterval = waitForFileReadyInterval ?? DefaultWaitForFileReadyInterval;
         _useHashFileChangeDetection = useHashFileChangeDetection;
         _fileChangePollingInterval = fileChangePollingInterval;
-        _fileWatcherFactory = fileWatcherFactory;
     }
 
     public async Task Init(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         _logger?.LogInformation("{Resolver} for '{FilePath}' is initializing", nameof(FileBasedResolver), _filePath);
-        CancellationTokenSource initCancellation;
-        // Shutdown waits for this Init to finish, so that it never completes while a watcher is still being
-        // started or rolled back.
-        var initDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_lifecycleLock)
-        {
-            if (_shutdownTask != null)
-                throw new OperationCanceledException("The resolver is shutting down.");
-            initCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
-            _pendingInits.Add(initDone.Task);
-        }
+
+        await _core.InitializeAsync(_cts.Token).ConfigureAwait(false);
+
+        await (_fileExistTask = WaitForFileExists()).ConfigureAwait(false);
 
         try
         {
-            using (initCancellation)
-            {
-                await InitCoreAsync(initCancellation.Token).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested && ex.CancellationToken != cancellationToken)
-        {
-            // The linked token (or the shutdown check) raised the cancellation; report it against the caller's token
-            // so callers can recognise their own cancellation.
-            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
-        }
-        finally
-        {
-            CompleteInit(initDone);
-        }
-    }
-
-    private void CompleteInit(TaskCompletionSource<bool> initDone)
-    {
-        lock (_lifecycleLock)
-        {
-            _pendingInits.Remove(initDone.Task);
-        }
-        initDone.TrySetResult(true);
-    }
-
-    private async Task InitCoreAsync(CancellationToken cancellationToken)
-    {
-        await _core.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await WaitForFileExists(cancellationToken).ConfigureAwait(false);
-
-        IFileWatcher watcher = null;
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
             var flagKeys = LoadFlags();
-            cancellationToken.ThrowIfCancellationRequested();
 
-            var registration = new WatcherRegistration();
-            watcher = CreateFileWatcher(registration);
-            bool changedDuringStartup;
-            lock (_lifecycleLock)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (_shutdownTask != null)
-                    throw new OperationCanceledException("The resolver is shutting down.");
-                _fileWatcher = watcher;
-                watcher = null;
-                registration.Committed = true;
-                changedDuringStartup = registration.ChangedBeforeCommit;
-            }
+            CreateFileWatcher();
 
             _logger?.LogInformation("{Resolver} for '{FilePath}' was initialized successfully", nameof(FileBasedResolver), _filePath);
 
@@ -132,14 +68,6 @@ internal class FileBasedResolver : Resolver
                 Structure.Empty);
 
             RaiseEvent(flagdEvent);
-
-            // A change the watcher saw before it was published was held back; apply it now.
-            if (changedDuringStartup)
-                ReloadFlags(DateTime.UtcNow);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
         }
         catch (Exception ex)
         {
@@ -154,109 +82,63 @@ internal class FileBasedResolver : Resolver
 
             throw;
         }
-        finally
-        {
-            if (watcher != null)
-                await DisposeWatcherAsync(watcher).ConfigureAwait(false);
-        }
     }
 
     public async Task Shutdown(CancellationToken cancellationToken = default)
     {
-        Task shutdownTask;
-        lock (_lifecycleLock)
-        {
-            shutdownTask = _shutdownTask ?? (_shutdownTask = Task.Run(CleanupAsync));
-        }
-        await WaitForTaskOrCancellationAsync(shutdownTask, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task CleanupAsync()
-    {
         _cts.Cancel();
 
-        // Init calls that are still running observe the cancellation; wait for them to publish or dispose their
-        // watcher. No new Init can start once _shutdownTask is set.
-        List<Task> pendingInits;
-        lock (_lifecycleLock)
-        {
-            pendingInits = new List<Task>(_pendingInits);
-        }
-        await Task.WhenAll(pendingInits).ConfigureAwait(false);
-
-        if (_fileWatcher != null)
+        if (_fileExistTask != null)
         {
             try
             {
-                await DisposeWatcherAsync(_fileWatcher).ConfigureAwait(false);
+                await _fileExistTask.ConfigureAwait(false);
             }
+            catch (OperationCanceledException) { }
+            catch (TimeoutException) { }
             catch (Exception ex)
             {
-                _logger?.LogWarning(ex, "Unexpected error during file watcher disposal for file '{FilePath}'", _filePath);
+                _logger?.LogWarning(ex, "Unexpected error during file exists task teardown for file '{FilePath}'", _filePath);
             }
+        }
 
+        if (_fileWatcher != null)
+        {
+            if (_fileWatcher is IAsyncDisposable asyncDisposableWatcher)
+            {
+                try
+                {
+                    await asyncDisposableWatcher.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Unexpected error during file watcher async disposal for file '{FilePath}'", _filePath);
+                }
+            }
+            else
+            {
+                _fileWatcher.Dispose();
+            }
             _fileWatcher = null;
         }
 
         _cts.Dispose();
     }
 
-    private static async Task DisposeWatcherAsync(IDisposable watcher)
-    {
-        if (watcher is IAsyncDisposable asyncDisposableWatcher)
-            await asyncDisposableWatcher.DisposeAsync().ConfigureAwait(false);
-        else
-            watcher.Dispose();
-    }
-
-    private async Task WaitForTaskOrCancellationAsync(Task task, CancellationToken cancellationToken)
-    {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(cancellationToken);
-        }
-
-        var cancellationTaskSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = cancellationToken.Register(() => cancellationTaskSource.TrySetCanceled(cancellationToken));
-        var completedTask = await Task.WhenAny(task, cancellationTaskSource.Task).ConfigureAwait(false);
-
-        if (completedTask == cancellationTaskSource.Task)
-        {
-            await cancellationTaskSource.Task.ConfigureAwait(false);
-        }
-
-        await task.ConfigureAwait(false);
-    }
-
     public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
-    }
+        => Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
-    }
+        => Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
-    }
+        => Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
-    }
+        => Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
-    }
+        => Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
 
     private static bool IsFilePathValid(string filePath)
     {
@@ -288,7 +170,7 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    private Task WaitForFileExists(CancellationToken cancellationToken)
+    private Task WaitForFileExists()
     {
         return Task.Run(async () =>
         {
@@ -296,7 +178,7 @@ internal class FileBasedResolver : Resolver
 
             while (true)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                _cts.Token.ThrowIfCancellationRequested();
 
                 try
                 {
@@ -314,20 +196,12 @@ internal class FileBasedResolver : Resolver
                 if (DateTime.UtcNow >= deadline)
                     throw new TimeoutException($"Flag file '{_filePath}' was not found within defined interval: {_fileWatcherWaitForFileReadyInterval}");
 
-                await Task.Delay(WaitForFileReadyPollingInterval, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(WaitForFileReadyPollingInterval, _cts.Token).ConfigureAwait(false);
             }
-        }, cancellationToken);
+        }, _cts.Token);
     }
 
     private List<string> LoadFlags()
-    {
-        lock (_loadLock)
-        {
-            return LoadFlagsCore();
-        }
-    }
-
-    private List<string> LoadFlagsCore()
     {
         string flagJson;
 
@@ -365,15 +239,11 @@ internal class FileBasedResolver : Resolver
         }
     }
 
-    private IFileWatcher CreateFileWatcher(WatcherRegistration registration)
+    private void CreateFileWatcher()
     {
         IFileWatcher fileWatcher;
 
-        if (_fileWatcherFactory != null)
-        {
-            fileWatcher = _fileWatcherFactory();
-        }
-        else if (_useHashFileChangeDetection)
+        if (_useHashFileChangeDetection)
         {
             _logger?.LogInformation("File watcher for '{FilePath}' is using content hashing for change detection", _filePath);
             fileWatcher = new FileSystemHashWatcher(_filePath, _logger, _fileChangePollingInterval);
@@ -384,40 +254,17 @@ internal class FileBasedResolver : Resolver
             fileWatcher = new FileSystemMtimeWatcher(_filePath, _logger, _fileChangePollingInterval);
         }
 
-        fileWatcher.FileChanged += (_, e) => OnFileChanged(registration, e);
-        try
-        {
-            fileWatcher.Start();
-            return fileWatcher;
-        }
-        catch
-        {
-            fileWatcher.Dispose();
-            throw;
-        }
+        fileWatcher.FileChanged += OnFileChanged;
+        fileWatcher.Start();
+
+        _fileWatcher = fileWatcher;
     }
 
-    private void OnFileChanged(WatcherRegistration registration, FileChangedEventArgs e)
-    {
-        // Init publishes the watcher under the same lock. Until then, a change must not load flags or raise events:
-        // if Init is cancelled, the watcher is discarded and the provider must not have reported readiness.
-        lock (_lifecycleLock)
-        {
-            if (!registration.Committed)
-            {
-                registration.ChangedBeforeCommit = true;
-                return;
-            }
-        }
-
-        ReloadFlags(e.LastModified);
-    }
-
-    private void ReloadFlags(DateTime lastModified)
+    private void OnFileChanged(object sender, FileChangedEventArgs e)
     {
         try
         {
-            _logger?.LogInformation("File '{FilePath}' content change detected at {LastModified}.", _filePath, lastModified);
+            _logger?.LogInformation("File '{FilePath}' content change detected at {LastModified}.", _filePath, e.LastModified);
 
             var flagKeys = LoadFlags();
 
@@ -439,13 +286,5 @@ internal class FileBasedResolver : Resolver
 
             RaiseEvent(flagdEvent);
         }
-    }
-
-    // Tracks whether Init published a watcher, and whether that watcher saw a change before it was published.
-    // Both fields are guarded by _lifecycleLock.
-    private sealed class WatcherRegistration
-    {
-        internal bool Committed;
-        internal bool ChangedBeforeCommit;
     }
 }
