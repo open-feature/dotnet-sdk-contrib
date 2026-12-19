@@ -14,7 +14,7 @@ runs:
     # as `secrets.GITHUB_TOKEN`, and the source URL is needed because nuget.config maps
     # `OpenFeature` / `OpenFeature.*` to the GitHub Packages feed.
     - name: Setup .NET SDK
-      uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       env:
         NUGET_AUTH_TOKEN: ${{ github.token }}
       with:
