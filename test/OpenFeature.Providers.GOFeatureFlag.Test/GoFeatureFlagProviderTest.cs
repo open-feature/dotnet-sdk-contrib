@@ -359,9 +359,9 @@ public class GOFeatureFlagProviderTest
             });
 
             // Change the config returned by the mock, wait for handler to detect this
-            mockHttp.UpdateConfigurationMock(changeConfigMock, "CHANGE_CONFIG");
+            mockHttp.UpdateConfigurationMock("CHANGE_CONFIG");
 
-            var maxRetry = 10;
+            var maxRetry = 50;
             while (!handlerCalled && maxRetry > 0)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(100));
@@ -369,10 +369,10 @@ public class GOFeatureFlagProviderTest
             }
 
             Assert.True(handlerCalled);
+            await provider.ShutdownAsync();
         }
 
-        [Fact(DisplayName = "Should change evaluation details if config has changed",
-            Skip = "This test is failing. See https://github.com/open-feature/dotnet-sdk-contrib/issues/506")]
+        [Fact(DisplayName = "Should change evaluation details if config has changed")]
         public async Task ShouldChangeEvaluationDetailsIfConfigHasChanged()
         {
             var mockHttp = new RelayProxyMock();
@@ -396,14 +396,18 @@ public class GOFeatureFlagProviderTest
             var v1 = await client.GetBooleanDetailsAsync("TEST", false, DefaultEvaluationContext);
 
             // Change the config returned by the mock, wait for handler to detect this
-            mockHttp.UpdateConfigurationMock(changeConfigMock, "CHANGE_CONFIG");
-            while (!handlerCalled)
+            mockHttp.UpdateConfigurationMock("CHANGE_CONFIG");
+            var maxRetry = 50;
+            while (!handlerCalled && maxRetry > 0)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(100));
+                maxRetry--;
             }
 
+            Assert.True(handlerCalled);
             var v2 = await client.GetBooleanDetailsAsync("TEST", false, DefaultEvaluationContext);
             AssertUtil.JsonNotEqual(JsonSerializer.Serialize(v1), JsonSerializer.Serialize(v2));
+            await provider.ShutdownAsync();
         }
 
         [Fact(DisplayName = "Should error if flag configuration endpoint return a 404")]
@@ -478,7 +482,7 @@ public class GOFeatureFlagProviderTest
             Assert.True(handlerCalled);
         }
 
-        [Fact(DisplayName = "Should ignore configuration if etag is different by last-modified is older", Skip = "This test is failing. See https://github.com/open-feature/dotnet-sdk-contrib/issues/506")]
+        [Fact(DisplayName = "Should ignore configuration if etag is different by last-modified is older")]
         public async Task ShouldIgnoreConfigurationIfEtagIsDifferentByLastModifiedIsOlder()
         {
             var mockHttp = new RelayProxyMock();
@@ -502,16 +506,20 @@ public class GOFeatureFlagProviderTest
             });
 
             // Change the config returned by the mock, wait for handler to not detect this
-            mockHttp.UpdateConfigurationMock(changeConfigMock, "CHANGE_CONFIG_LAST_MODIFIED_OLDER");
+            var requestsBeforeUpdate = mockHttp.RequestCount;
+            mockHttp.UpdateConfigurationMock("CHANGE_CONFIG_LAST_MODIFIED_OLDER");
 
-            var maxRetry = 10;
-            while (!handlerCalled && maxRetry > 0)
+            // wait until the provider polled the older configuration at least twice
+            var maxRetry = 50;
+            while (mockHttp.RequestCount < requestsBeforeUpdate + 2 && maxRetry > 0)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(100));
                 maxRetry--;
             }
 
+            Assert.True(mockHttp.RequestCount >= requestsBeforeUpdate + 2);
             Assert.False(handlerCalled);
+            await provider.ShutdownAsync();
         }
 
         [Fact(DisplayName = "Should apply a scheduled rollout step")]
@@ -732,12 +740,22 @@ public class GOFeatureFlagProviderTest
 
             client.Track("my-key", DefaultEvaluationContext,
                 TrackingEventDetails.Builder().Set("revenue", 123).Set("user_id", "123ABC").Build());
-            await Task.Delay(TimeSpan.FromMilliseconds(500));
-            var got = await mockHttp.LastRequest.Content.ReadAsStringAsync();
+
+            // wait for the flush timer to send the event, a fixed delay is too short on a loaded CI runner
+            var maxRetry = 50;
+            while (mockHttp.LastRequest?.RequestUri?.AbsolutePath != "/v1/data/collector" && maxRetry > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+                maxRetry--;
+            }
+
+            Assert.Equal("/v1/data/collector", mockHttp.LastRequest?.RequestUri?.AbsolutePath);
+            var got = await mockHttp.LastRequest!.Content!.ReadAsStringAsync();
             var gotJson = JsonNode.Parse(got);
             var events = gotJson?["events"]?.AsArray();
             Assert.NotNull(events);
             Assert.Single(events!);
+            await provider.ShutdownAsync();
         }
 #endif
     }
