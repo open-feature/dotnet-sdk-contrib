@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.4](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd.Core-v2.0.3...OpenFeature.Providers.Flagd.Core-v2.0.4) (2026-12-19)
+
+
+### 🐛 Bug Fixes
+
+* **flagd:** bump vulnerable System.Text.Json and Microsoft.Bcl.Cryptography ([#800](https://github.com/open-feature/dotnet-sdk-contrib/issues/800)) ([e493052](https://github.com/open-feature/dotnet-sdk-contrib/commit/e493052f0f0f7c4bf119013daa78acd2171b1242))
+
 ## [2.0.3](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd.Core-v2.0.2...OpenFeature.Providers.Flagd.Core-v2.0.3) (2026-11-24)
 
 
