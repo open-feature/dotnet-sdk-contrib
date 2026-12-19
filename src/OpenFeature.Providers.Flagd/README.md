@@ -182,6 +182,8 @@ The URI of the flagd server to which the `flagd Provider` connects to can either
 | Retry backoff max (ms)       | FLAGD_RETRY_BACKOFF_MAX_MS                                 | number  | 12000                                   |                         |
 | Logger                       | n/a                                                        | n/a     |                                         |                         |
 
+> **Note:** The deadline applies to the RPC and file resolvers. For the RPC resolver, it is the deadline of each flag evaluation call; when it is not set, or set to zero or a negative value, no deadline is applied. For the file resolver, it is the maximum time to wait for the flag file to become available during initialization, and the `300000` default applies. See [Tuning the file watcher intervals](#tuning-the-file-watcher-intervals).
+
 > **Note:** The `retryBackoffMs` and `retryBackoffMaxMs` settings control the exponential backoff behavior for stream reconnection in the RPC and in-process resolvers. The backoff starts at `retryBackoffMs` and doubles on each retry, up to a maximum of `retryBackoffMaxMs`. Per the [flagd provider specification](https://flagd.dev/reference/specifications/providers/#stream-reconnection), the default maximum is 12000ms (12 seconds).
 
 Note that if `FLAGD_SOCKET_PATH` is set, this value takes precedence, and the other variables (`FLAGD_HOST`, `FLAGD_PORT`, `FLAGD_TLS`, `FLAGD_SERVER_CERT_PATH`) are disregarded.

@@ -55,7 +55,7 @@ internal class InProcessResolver : Resolver
         this._client = client;
     }
 
-    public async Task Init()
+    public async Task Init(CancellationToken cancellationToken = default)
     {
         await _core.InitializeAsync().ConfigureAwait(false);
 
@@ -71,7 +71,7 @@ internal class InProcessResolver : Resolver
         await initComplete.Task.ConfigureAwait(false);
     }
 
-    public async Task Shutdown()
+    public async Task Shutdown(CancellationToken cancellationToken = default)
     {
         _cancellationTokenSource.Cancel();
         try
@@ -87,27 +87,27 @@ internal class InProcessResolver : Resolver
         }
     }
 
-    public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
     }
 
-    public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null)
+    public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
     }
