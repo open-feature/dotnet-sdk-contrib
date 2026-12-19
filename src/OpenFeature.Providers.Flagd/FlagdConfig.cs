@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenFeature.Providers.Flagd.Api;
 
 namespace OpenFeature.Providers.Flagd;
 
@@ -257,6 +258,18 @@ public class FlagdConfig
         set => _retryBackoffMaxMs = value;
     }
 
+    /// <summary>
+    ///     Creates the <see cref="IFlagdEvaluator"/> that evaluates flags. The provider calls it once, when it is
+    ///     constructed. When not set, the provider uses <c>FlagdCore</c> from <c>OpenFeature.Providers.Flagd.Core</c>.
+    ///     Used when ResolverType is IN_PROCESS or FILE.
+    ///     Experimental: this option may change in future versions.
+    /// </summary>
+    public Func<IFlagdEvaluator> EvaluatorFactory
+    {
+        get => _evaluatorFactory;
+        set => _evaluatorFactory = value;
+    }
+
     internal bool UseCertificate => _cert.Length > 0;
 
     private string _host;
@@ -276,6 +289,7 @@ public class FlagdConfig
     private int? _deadlineMs;
     private int? _retryBackoffMs;
     private int? _retryBackoffMaxMs;
+    private Func<IFlagdEvaluator> _evaluatorFactory;
 
     internal FlagdConfig()
     {
@@ -534,6 +548,42 @@ public class FlagdConfigBuilder
     public FlagdConfigBuilder WithLogger(ILogger logger)
     {
         _config.Logger = logger;
+        return this;
+    }
+
+    /// <summary>
+    ///     Use the given <see cref="IFlagdEvaluator"/> to evaluate flags instead of the default <c>FlagdCore</c>.
+    ///     Used when ResolverType is IN_PROCESS or FILE.
+    ///     Experimental: this option may change in future versions.
+    /// </summary>
+    /// <remarks>
+    ///     An evaluator holds the flags of one provider: do not share it between providers. To build several providers
+    ///     from one configuration, use <see cref="WithEvaluatorFactory"/>.
+    /// </remarks>
+    /// <param name="evaluator">The evaluator.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="evaluator"/> is <c>null</c>.</exception>
+    public FlagdConfigBuilder WithEvaluator(IFlagdEvaluator evaluator)
+    {
+        if (evaluator == null)
+        {
+            throw new ArgumentNullException(nameof(evaluator));
+        }
+
+        _config.EvaluatorFactory = () => evaluator;
+        return this;
+    }
+
+    /// <summary>
+    ///     Create the <see cref="IFlagdEvaluator"/> that evaluates flags with the given factory instead of using the
+    ///     default <c>FlagdCore</c>. The provider calls the factory once, when it is constructed.
+    ///     Used when ResolverType is IN_PROCESS or FILE.
+    ///     Experimental: this option may change in future versions.
+    /// </summary>
+    /// <param name="evaluatorFactory">The factory.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="evaluatorFactory"/> is <c>null</c>.</exception>
+    public FlagdConfigBuilder WithEvaluatorFactory(Func<IFlagdEvaluator> evaluatorFactory)
+    {
+        _config.EvaluatorFactory = evaluatorFactory ?? throw new ArgumentNullException(nameof(evaluatorFactory));
         return this;
     }
 

@@ -8,7 +8,7 @@ public class State
 {
     public ResolverType? ProviderResolverType { get; set; }
     public FlagdConfigBuilder? FlagdConfig { get; set; }
-    public Api? Api { get; set; }
+    public OpenFeature.Api? Api { get; set; }
     public FeatureClient? Client { get; set; }
     public FlagState? Flag { get; set; }
     public object? FlagEvaluationDetailsResult { get; set; }

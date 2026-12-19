@@ -8,14 +8,14 @@ using Microsoft.Extensions.Logging;
 using OpenFeature.Constant;
 using OpenFeature.Error;
 using OpenFeature.Model;
-using OpenFeature.Providers.Flagd.Core;
+using OpenFeature.Providers.Flagd.Api;
 
 namespace OpenFeature.Providers.Flagd.Resolver.File;
 
 internal class FileBasedResolver : Resolver
 {
     private readonly string _filePath;
-    private readonly FlagdCore _core;
+    private readonly IFlagdEvaluator _evaluator;
     private readonly TimeSpan _fileWatcherWaitForFileReadyInterval;
     private readonly CancellationTokenSource _cts = new CancellationTokenSource();
     private readonly ILogger _logger;
@@ -30,7 +30,7 @@ internal class FileBasedResolver : Resolver
     public event EventHandler<FlagdProviderEvent> ProviderEvent;
 
     internal FileBasedResolver(ILogger logger, string filePath,
-        FlagdCore core,
+        IFlagdEvaluator evaluator,
         bool useHashFileChangeDetection = false,
         TimeSpan? waitForFileReadyInterval = null,
         TimeSpan? fileChangePollingInterval = null)
@@ -40,7 +40,7 @@ internal class FileBasedResolver : Resolver
 
         _logger = logger;
         _filePath = Path.GetFullPath(filePath);
-        _core = core ?? throw new ArgumentNullException(nameof(core));
+        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
         _fileWatcherWaitForFileReadyInterval = waitForFileReadyInterval ?? DefaultWaitForFileReadyInterval;
         _useHashFileChangeDetection = useHashFileChangeDetection;
         _fileChangePollingInterval = fileChangePollingInterval;
@@ -50,7 +50,7 @@ internal class FileBasedResolver : Resolver
     {
         _logger?.LogInformation("{Resolver} for '{FilePath}' is initializing", nameof(FileBasedResolver), _filePath);
 
-        await _core.InitializeAsync(_cts.Token).ConfigureAwait(false);
+        await _evaluator.InitializeAsync(_cts.Token).ConfigureAwait(false);
 
         await (_fileExistTask = WaitForFileExists()).ConfigureAwait(false);
 
@@ -126,19 +126,19 @@ internal class FileBasedResolver : Resolver
     }
 
     public Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveBoolean(flagKey, defaultValue, context));
+        => Task.FromResult(_evaluator.ResolveBoolean(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveString(flagKey, defaultValue, context));
+        => Task.FromResult(_evaluator.ResolveString(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveInteger(flagKey, defaultValue, context));
+        => Task.FromResult(_evaluator.ResolveInteger(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveDouble(flagKey, defaultValue, context));
+        => Task.FromResult(_evaluator.ResolveDouble(flagKey, defaultValue, context));
 
     public Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null)
-        => Task.FromResult(_core.ResolveStructure(flagKey, defaultValue, context));
+        => Task.FromResult(_evaluator.ResolveStructure(flagKey, defaultValue, context));
 
     private static bool IsFilePathValid(string filePath)
     {
@@ -228,7 +228,7 @@ internal class FileBasedResolver : Resolver
 
         try
         {
-            var changedFlags = _core.SetConfigurations(flagJson);
+            var changedFlags = _evaluator.SetConfigurations(flagJson);
             _logger?.LogInformation("Flags were loaded successfully from file '{FilePath}'", _filePath);
             return new List<string>(changedFlags);
         }

@@ -46,6 +46,10 @@ ResolutionDetails<bool> details = core.ResolveBoolean("my-flag", false, context)
 `ResolutionDetails<T>` and throw the OpenFeature `FeatureProviderException` subtypes (for example flag not found or type
 mismatch) that a provider is expected to surface to the SDK.
 
+`FlagdCore` implements `IFlagdEvaluator` from
+[OpenFeature.Providers.Flagd.Api](https://www.nuget.org/packages/OpenFeature.Providers.Flagd.Api), the interface the
+flagd provider's in-process and file resolvers evaluate flags with.
+
 ### Thread safety
 
 A `FlagdCore` instance is safe for concurrent use. Flags can be resolved from any number of threads while another thread
