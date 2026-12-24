@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.3](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.8.2...OpenFeature.Providers.Flagd-v0.8.3) (2026-12-24)
+
+
+### ✨ New Features
+
+* **flagd:** add resolve operator ([#782](https://github.com/open-feature/dotnet-sdk-contrib/issues/782)) ([f30d1b9](https://github.com/open-feature/dotnet-sdk-contrib/commit/f30d1b9a5fbb2e7e9b8197b89d8cc8778ce5d58f))
+
 ## [0.8.2](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd-v0.8.1...OpenFeature.Providers.Flagd-v0.8.2) (2026-11-24)
 
 
