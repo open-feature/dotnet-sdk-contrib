@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.0](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd.Core-v2.0.3...OpenFeature.Providers.Flagd.Core-v2.1.0) (2026-12-24)
+
+
+### 🐛 Bug Fixes
+
+* **flagd:** bump vulnerable System.Text.Json and Microsoft.Bcl.Cryptography ([#800](https://github.com/open-feature/dotnet-sdk-contrib/issues/800)) ([e493052](https://github.com/open-feature/dotnet-sdk-contrib/commit/e493052f0f0f7c4bf119013daa78acd2171b1242))
+
+
+### ✨ New Features
+
+* **flagd:** add resolve operator ([#782](https://github.com/open-feature/dotnet-sdk-contrib/issues/782)) ([f30d1b9](https://github.com/open-feature/dotnet-sdk-contrib/commit/f30d1b9a5fbb2e7e9b8197b89d8cc8778ce5d58f))
+
 ## [2.0.3](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Flagd.Core-v2.0.2...OpenFeature.Providers.Flagd.Core-v2.0.3) (2026-11-24)
 
 
