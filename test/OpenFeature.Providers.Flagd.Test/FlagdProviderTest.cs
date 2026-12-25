@@ -187,7 +187,7 @@ public class UnitTestFlagdProvider
         var substituteGrpcClient = Substitute.For<Service.ServiceClient>();
         substituteGrpcClient
             .ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(substituteGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -216,7 +216,7 @@ public class UnitTestFlagdProvider
         var subGrpcClient = Substitute.For<Service.ServiceClient>();
 
         subGrpcClient.ResolveStringAsync(
-                Arg.Any<ResolveStringRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveStringRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(subGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -246,7 +246,7 @@ public class UnitTestFlagdProvider
             () => { });
 
         var subGrpcClient = Substitute.For<Service.ServiceClient>();
-        subGrpcClient.ResolveIntAsync(Arg.Any<ResolveIntRequest>(), null, null, CancellationToken.None)
+        subGrpcClient.ResolveIntAsync(Arg.Any<ResolveIntRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(subGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -276,7 +276,7 @@ public class UnitTestFlagdProvider
             () => { });
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
-        mockGrpcClient.ResolveFloatAsync(Arg.Any<ResolveFloatRequest>(), null, null, CancellationToken.None)
+        mockGrpcClient.ResolveFloatAsync(Arg.Any<ResolveFloatRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -309,7 +309,7 @@ public class UnitTestFlagdProvider
             () => { });
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
-        mockGrpcClient.ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), null, null, CancellationToken.None)
+        mockGrpcClient.ResolveObjectAsync(Arg.Any<ResolveObjectRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -336,7 +336,7 @@ public class UnitTestFlagdProvider
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
         mockGrpcClient.ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None).Returns(grpcResp);
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None).Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
         var flagdProvider = new FlagdProvider(rpcResolver);
@@ -370,7 +370,7 @@ public class UnitTestFlagdProvider
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
         mockGrpcClient.ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -405,7 +405,7 @@ public class UnitTestFlagdProvider
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
         mockGrpcClient.ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -440,7 +440,7 @@ public class UnitTestFlagdProvider
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
         mockGrpcClient.ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var rpcResolver = new RpcResolver(mockGrpcClient, FlagdConfig.Builder().Build(), null);
@@ -478,7 +478,7 @@ public class UnitTestFlagdProvider
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
         mockGrpcClient.ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var asyncStreamReader = Substitute.For<IAsyncStreamReader<EventStreamResponse>>();
@@ -624,7 +624,7 @@ public class UnitTestFlagdProvider
 
         var mockGrpcClient = Substitute.For<Service.ServiceClient>();
         mockGrpcClient.ResolveBooleanAsync(
-                Arg.Any<ResolveBooleanRequest>(), null, null, CancellationToken.None)
+                Arg.Any<ResolveBooleanRequest>(), null, Arg.Any<DateTime?>(), CancellationToken.None)
             .Returns(grpcResp);
 
         var asyncStreamReader = Substitute.For<IAsyncStreamReader<EventStreamResponse>>();

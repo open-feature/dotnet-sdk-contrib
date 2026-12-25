@@ -390,6 +390,23 @@ public class Utils
 }";
 
 
+    internal static async Task WaitWithTimeoutAsync(Task task)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var timeout = Task.Delay(TimeSpan.FromSeconds(10), cancellation.Token);
+        if (await Task.WhenAny(task, timeout).ConfigureAwait(false) != task)
+            throw new TimeoutException("Timed out waiting for the task.");
+
+        cancellation.Cancel();
+        await task.ConfigureAwait(false);
+    }
+
+    internal static async Task<T> WaitWithTimeoutAsync<T>(Task<T> task)
+    {
+        await WaitWithTimeoutAsync((Task)task).ConfigureAwait(false);
+        return await task.ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Repeatedly runs the supplied assertion until it doesn't throw, or the timeout is reached.
     /// </summary>

@@ -84,12 +84,13 @@ public sealed class FlagdProvider : FeatureProvider
             if (string.IsNullOrWhiteSpace(_config.OfflineFlagSourcePath))
                 throw new ArgumentException("OfflineFlagSourcePath must be set when using ResolverType.FILE");
 
+            var deadlineMs = _config.DeadlineMs;
             _resolver = new FileBasedResolver(
                 _config.Logger,
                 _config.OfflineFlagSourcePath,
                 CreateCore(_config),
                 _config.UseHashFileChangeDetection,
-                _config.DeadlineMs.HasValue ? TimeSpan.FromMilliseconds(_config.DeadlineMs.Value) : (TimeSpan?)null,
+                deadlineMs.HasValue ? TimeSpan.FromMilliseconds(deadlineMs.Value) : (TimeSpan?)null,
                 _config.OfflinePollIntervalMs.HasValue ? TimeSpan.FromMilliseconds(_config.OfflinePollIntervalMs.Value) : (TimeSpan?)null);
         }
         else
@@ -218,44 +219,49 @@ public sealed class FlagdProvider : FeatureProvider
     /// <inheritdoc/>
     public override async Task InitializeAsync(EvaluationContext context, CancellationToken cancellationToken = default)
     {
-        await _resolver.Init().ConfigureAwait(false);
+        await _resolver.Init(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task ShutdownAsync(CancellationToken cancellationToken = default)
     {
-        await _resolver.Shutdown().ConfigureAwait(false);
-
-        this._resolver.ProviderEvent -= this.OnProviderEvent;
+        try
+        {
+            await _resolver.Shutdown(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this._resolver.ProviderEvent -= this.OnProviderEvent;
+        }
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<bool>> ResolveBooleanValueAsync(string flagKey, bool defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveBooleanValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveBooleanValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<string>> ResolveStringValueAsync(string flagKey, string defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveStringValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveStringValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<int>> ResolveIntegerValueAsync(string flagKey, int defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveIntegerValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveIntegerValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<double>> ResolveDoubleValueAsync(string flagKey, double defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveDoubleValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveDoubleValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public override async Task<ResolutionDetails<Value>> ResolveStructureValueAsync(string flagKey, Value defaultValue, EvaluationContext context = null, CancellationToken cancellationToken = default)
     {
-        return await _resolver.ResolveStructureValueAsync(flagKey, defaultValue, context).ConfigureAwait(false);
+        return await _resolver.ResolveStructureValueAsync(flagKey, defaultValue, context, cancellationToken).ConfigureAwait(false);
     }
 }
