@@ -1,3 +1,7 @@
+using System.Net;
+#if NETFRAMEWORK
+using System.Net.Http;
+#endif
 using System.Text.Json;
 using NSubstitute;
 using OpenFeature.Constant;
@@ -6,6 +10,7 @@ using OpenFeature.Providers.Ofrep.Client;
 using OpenFeature.Providers.Ofrep.Client.Constants;
 using OpenFeature.Providers.Ofrep.Configuration;
 using OpenFeature.Providers.Ofrep.Models;
+using OpenFeature.Providers.Ofrep.Test.Helpers;
 using Xunit;
 
 namespace OpenFeature.Providers.Ofrep.Test;
@@ -339,6 +344,7 @@ public class OfrepProviderTest : IDisposable
     [InlineData(ErrorCodes.TypeMismatch, ErrorType.TypeMismatch)]
     [InlineData(ErrorCodes.ParseError, ErrorType.ParseError)]
     [InlineData(ErrorCodes.ProviderNotReady, ErrorType.ProviderNotReady)]
+    [InlineData(ErrorCodes.GeneralError, ErrorType.General)]
     [InlineData("unknown_error", ErrorType.None)]
     [InlineData("", ErrorType.None)]
     public async Task ErrorMapping_ShouldMapCorrectly(string errorCode, ErrorType expectedErrorType)
@@ -364,6 +370,43 @@ public class OfrepProviderTest : IDisposable
 
         // Assert
         Assert.Equal(expectedErrorType, result.ErrorType);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData((HttpStatusCode)429)]
+    public async Task ResolveBooleanValueAsync_ShouldReturnGeneralError_WhenServerReturnsErrorStatus(HttpStatusCode statusCode)
+    {
+        // Arrange
+        using var handler = new TestHttpMessageHandler();
+        handler.SetupResponse(statusCode, string.Empty);
+        this._provider = new OfrepProvider(new OfrepClient(this._defaultConfiguration, handler));
+
+        // Act
+        var result = await this._provider.ResolveBooleanValueAsync("test-flag", true);
+
+        // Assert
+        Assert.True(result.Value);
+        Assert.Equal(ErrorType.General, result.ErrorType);
+        Assert.Equal(Reason.Error, result.Reason);
+    }
+
+    [Fact]
+    public async Task ResolveBooleanValueAsync_ShouldReturnGeneralError_WhenConnectionFails()
+    {
+        // Arrange
+        using var handler = new TestHttpMessageHandler();
+        handler.SetupException(new HttpRequestException("Connection refused"));
+        this._provider = new OfrepProvider(new OfrepClient(this._defaultConfiguration, handler));
+
+        // Act
+        var result = await this._provider.ResolveBooleanValueAsync("test-flag", true);
+
+        // Assert
+        Assert.True(result.Value);
+        Assert.Equal(ErrorType.General, result.ErrorType);
+        Assert.Equal(Reason.Error, result.Reason);
+        Assert.Equal("Connection refused", result.ErrorMessage);
     }
 
     [Fact]
