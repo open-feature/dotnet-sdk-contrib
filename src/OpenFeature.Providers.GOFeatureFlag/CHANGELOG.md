@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.GOFeatureFlag-v1.4.0...OpenFeature.Providers.GOFeatureFlag-v1.5.0) (2026-12-14)
+
+
+### ✨ New Features
+
+* **go-feature-flag:** bump WASM to 0.3.2 ([#799](https://github.com/open-feature/dotnet-sdk-contrib/issues/799)) ([dbbd211](https://github.com/open-feature/dotnet-sdk-contrib/commit/dbbd211d4cf7a4630aef29cdfbc7f15fb4a98a75))
+
 ## [1.4.0](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.GOFeatureFlag-v1.3.0...OpenFeature.Providers.GOFeatureFlag-v1.4.0) (2026-11-17)
 
 
