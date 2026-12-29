@@ -1,4 +1,3 @@
-using System.IO;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 
@@ -16,7 +15,7 @@ public class FlagdTestBedContainer
             .WithPortBinding(8015, true)
             .WithPortBinding(8016, true)
             .WithPortBinding(8080, true)
-            .WithResourceMapping(new DirectoryInfo("./flags"), "/flags")
+            .WithResourceMapping(DirectoryPath.Of("./flags"), DirectoryPath.Of("/flags"))
             .WithWaitStrategy(
                 Wait.ForUnixContainer()
                     .AddCustomWaitStrategy(new FlagdHealthWaitStrategy())
