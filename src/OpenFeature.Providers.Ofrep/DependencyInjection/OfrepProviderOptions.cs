@@ -27,6 +27,12 @@ public record OfrepProviderOptions
     public TimeSpan Timeout { get; set; } = OfrepOptions.DefaultTimeout;
 
     /// <summary>
+    /// Gets or sets how long event streams stay open without a flag evaluation. Overrides the delay that the
+    /// server advertises. Must be positive.
+    /// </summary>
+    public TimeSpan? InactivityDelay { get; set; }
+
+    /// <summary>
     /// Optional additional HTTP headers.
     /// </summary>
     public Dictionary<string, string> Headers { get; set; } = new();

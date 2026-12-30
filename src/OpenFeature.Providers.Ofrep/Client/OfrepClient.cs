@@ -25,7 +25,12 @@ internal sealed partial class OfrepClient : IOfrepClient
     private DateTimeOffset? _retryAfterDate;
     private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly HttpClient _crossOriginStreamHttpClient;
+    private readonly OfrepEventStreamManager _eventStreams;
     private bool _disposed;
+
+    /// <inheritdoc/>
+    public event Action? ConfigurationChanged;
 
     /// <summary>
     /// Creates a new instance of <see cref="OfrepClient"/>.
@@ -44,7 +49,8 @@ internal sealed partial class OfrepClient : IOfrepClient
     /// <param name="httpClient">The HttpClient to use for requests. Caller may provide one from IHttpClientFactory.</param>
     /// <param name="logger">The logger for the client.</param>
     /// <param name="timeProvider">The time provider for time-related operations. Defaults to TimeProvider.System.</param>
-    internal OfrepClient(HttpClient httpClient, ILogger? logger = null, TimeProvider? timeProvider = null)
+    /// <param name="inactivityDelay">Optional event stream inactivity delay override.</param>
+    internal OfrepClient(HttpClient httpClient, ILogger? logger = null, TimeProvider? timeProvider = null, TimeSpan? inactivityDelay = null)
     {
 #if NET8_0_OR_GREATER
         ArgumentNullException.ThrowIfNull(httpClient);
@@ -59,6 +65,13 @@ internal sealed partial class OfrepClient : IOfrepClient
         this._httpClient = httpClient;
         EnsureBaseAddressTrailingSlash(this._httpClient);
         this._timeProvider = timeProvider ?? TimeProvider.System;
+
+        // The message handlers of the provided client can add credentials, so they aren't used for other origins.
+        this._crossOriginStreamHttpClient = new HttpClient(CreateDefaultHandler(), disposeHandler: true)
+        {
+            Timeout = httpClient.Timeout
+        };
+        this._eventStreams = this.CreateEventStreamManager(inactivityDelay);
     }
 
     /// <summary>
@@ -99,6 +112,11 @@ internal sealed partial class OfrepClient : IOfrepClient
         }
 
         this._timeProvider = timeProvider ?? TimeProvider.System;
+        this._crossOriginStreamHttpClient = new HttpClient(handler, disposeHandler: false)
+        {
+            Timeout = configuration.Timeout
+        };
+        this._eventStreams = this.CreateEventStreamManager(configuration.InactivityDelay);
     }
 
     /// <summary>
@@ -147,7 +165,7 @@ internal sealed partial class OfrepClient : IOfrepClient
             return statusCode switch
             {
                 HttpStatusCode.OK => await this
-                    .ProcessOkResponseAsync(flagKey, defaultValue, response, cancellationToken)
+                    .ProcessOkResponseAsync(flagKey, defaultValue, context, response, cancellationToken)
                     .ConfigureAwait(false),
                 HttpStatusCode.BadRequest => await this
                     .ProcessBadRequestResponse(flagKey, defaultValue, response, cancellationToken)
@@ -289,9 +307,10 @@ internal sealed partial class OfrepClient : IOfrepClient
     }
 
     private async Task<OfrepResponse<T>> ProcessOkResponseAsync<T>(string flagKey, T defaultValue,
-        HttpResponseMessage response, CancellationToken cancellationToken = default)
+        EvaluationContext? context, HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
         var rawResponse = await ReadRawResponseAsync(response, cancellationToken).ConfigureAwait(false);
+        this._eventStreams.RecordEvaluation(context);
         if (rawResponse == null)
         {
             this.LogNullResponse(flagKey);
@@ -348,6 +367,71 @@ internal sealed partial class OfrepClient : IOfrepClient
         return evaluationResponse;
     }
 
+    /// <inheritdoc/>
+    public void StartEventStreams(EvaluationContext? context) => this._eventStreams.Start(context);
+
+    private OfrepEventStreamManager CreateEventStreamManager(TimeSpan? inactivityDelay) =>
+        new(this._httpClient, this._crossOriginStreamHttpClient, this.DiscoverEventStreamsAsync,
+            () => this.ConfigurationChanged?.Invoke(), this._timeProvider, this._logger, inactivityDelay);
+
+    /// <summary>
+    /// Sends a bulk evaluation request, which is where OFREP servers advertise event streams. The evaluated flags
+    /// aren't used: this provider evaluates each flag on demand.
+    /// </summary>
+    private async Task<OfrepEventStreamDiscovery> DiscoverEventStreamsAsync(EvaluationContext? context,
+        CancellationToken cancellationToken)
+    {
+        var rateLimit = this._retryAfterDate - this._timeProvider.GetUtcNow();
+        if (rateLimit > TimeSpan.Zero)
+        {
+            return OfrepEventStreamDiscovery.Unavailable(rateLimit);
+        }
+
+        try
+        {
+            using var request = CreateRequest(OfrepPaths.BulkEvaluate, context);
+            using var response = await this._httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+#if NET5_0_OR_GREATER
+                using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+#else
+                using var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+#endif
+                var bulkResponse = await JsonSerializer.DeserializeAsync(body,
+                        OfrepJsonSerializerContext.Default.OfrepBulkEvaluationResponse, cancellationToken)
+                    .ConfigureAwait(false);
+                return OfrepEventStreamDiscovery.Succeeded(bulkResponse?.EventStreams);
+            }
+
+            var status = (int)response.StatusCode;
+            this.LogEventStreamDiscoveryRejected(status);
+            return status switch
+            {
+                400 => OfrepEventStreamDiscovery.ContextRejected(),
+                501 => OfrepEventStreamDiscovery.Unsupported(),
+                408 or 429 or >= 500 => OfrepEventStreamDiscovery.Unavailable(this.GetRetryAfter(response)),
+                _ => OfrepEventStreamDiscovery.Unsupported()
+            };
+        }
+        catch (JsonException ex)
+        {
+            this.LogEventStreamDiscoveryFailed(ex.Message, ex);
+            return OfrepEventStreamDiscovery.Unsupported();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            this.LogEventStreamDiscoveryFailed(ex.Message, ex);
+            return OfrepEventStreamDiscovery.Unavailable();
+        }
+    }
+
+    private TimeSpan? GetRetryAfter(HttpResponseMessage response)
+    {
+        var retryAfter = response.Headers.RetryAfter;
+        return retryAfter?.Delta ?? (retryAfter?.Date - this._timeProvider.GetUtcNow());
+    }
+
     private static async Task<OfrepResponse<JsonElement>?> ReadRawResponseAsync(HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
@@ -374,6 +458,8 @@ internal sealed partial class OfrepClient : IOfrepClient
         {
             if (disposing)
             {
+                this._eventStreams.Dispose();
+                this._crossOriginStreamHttpClient.Dispose();
                 this._httpClient.Dispose();
             }
 
@@ -388,8 +474,11 @@ internal sealed partial class OfrepClient : IOfrepClient
     {
         // Ensure proper URL encoding by explicitly encoding the flag key
         var encodedFlagKey = Uri.EscapeDataString(flagKey);
-        string path = $"{OfrepPaths.Evaluate}{encodedFlagKey}";
+        return CreateRequest($"{OfrepPaths.Evaluate}{encodedFlagKey}", context);
+    }
 
+    private static HttpRequestMessage CreateRequest(string path, EvaluationContext? context)
+    {
         var evaluationContextDict = (context ?? EvaluationContext.Empty).ToDictionary();
 
         var requestBody = JsonSerializer.Serialize(new OfrepRequest { Context = evaluationContextDict },
@@ -513,4 +602,16 @@ internal sealed partial class OfrepClient : IOfrepClient
         Level = LogLevel.Error,
         Message = "Operation error for flag {FlagKey}: {Message}")]
     partial void LogOperationError(string flagKey, string message, Exception ex);
+
+    [LoggerMessage(
+        EventId = 7,
+        Level = LogLevel.Debug,
+        Message = "Event stream discovery failed: {Message}")]
+    partial void LogEventStreamDiscoveryFailed(string message, Exception ex);
+
+    [LoggerMessage(
+        EventId = 8,
+        Level = LogLevel.Debug,
+        Message = "Event stream discovery was answered with status {StatusCode}")]
+    partial void LogEventStreamDiscoveryRejected(int statusCode);
 }

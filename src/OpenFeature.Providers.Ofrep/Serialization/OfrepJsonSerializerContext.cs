@@ -18,6 +18,7 @@ namespace OpenFeature.Providers.Ofrep.Serialization;
 [JsonSerializable(typeof(Dictionary<string, object?>))]
 [JsonSerializable(typeof(OfrepRequest))]
 [JsonSerializable(typeof(OfrepResponse<JsonElement>))]
+[JsonSerializable(typeof(OfrepBulkEvaluationResponse))]
 internal sealed partial class OfrepJsonSerializerContext : JsonSerializerContext
 {
 }

@@ -37,6 +37,12 @@ public partial class OfrepOptions
     internal static TimeSpan DefaultTimeout => TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// Gets or sets how long event streams stay open without a flag evaluation. Overrides the delay that the
+    /// server advertises. Must be positive.
+    /// </summary>
+    public TimeSpan? InactivityDelay { get; set; }
+
+    /// <summary>
     /// Gets or sets additional HTTP headers to include in requests.
     /// </summary>
     public Dictionary<string, string> Headers { get; set; } = new();
