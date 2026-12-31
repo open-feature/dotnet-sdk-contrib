@@ -225,9 +225,14 @@ public class FlagdConfig
     }
 
     /// <summary>
-    ///     The maximum time, in milliseconds, to wait for the flag file to become available during
-    ///     initialization before timing out. When not set, a default of 5 minutes is used.
-    ///     Used when ResolverType is FILE.
+    ///     A deadline, in milliseconds, whose meaning depends on the resolver type:
+    ///     <list type="bullet">
+    ///         <item><description>RPC: the deadline applied to each flag evaluation call. When not set, or set to
+    ///         zero or a negative value, no deadline is applied.</description></item>
+    ///         <item><description>FILE: the maximum time to wait for the flag file to become available during
+    ///         initialization before timing out. When not set, a default of 5 minutes is used.</description></item>
+    ///     </list>
+    ///     Not used by the in-process resolver.
     /// </summary>
     public int? DeadlineMs
     {
@@ -497,8 +502,9 @@ public class FlagdConfigBuilder
     }
 
     /// <summary>
-    ///     The maximum time, in milliseconds, to wait for the flag file to become available during
-    ///     initialization before timing out. Defaults to 5 minutes when not set.
+    ///     Sets the deadline, in milliseconds. For the RPC resolver, it is the deadline of each flag evaluation
+    ///     call; zero or a negative value means no deadline. For the FILE resolver, it is the maximum time to wait
+    ///     for the flag file to become available during initialization, defaulting to 5 minutes when not set.
     /// </summary>
     public FlagdConfigBuilder WithDeadlineMs(int deadlineMs)
     {
