@@ -9,6 +9,11 @@ namespace OpenFeature.Providers.Ofrep.Client;
 internal interface IOfrepClient : IDisposable
 {
     /// <summary>
+    /// Raised when an event stream reports that flags changed, or when changes may have been missed.
+    /// </summary>
+    event Action? ConfigurationChanged;
+
+    /// <summary>
     /// Evaluates a flag value using the OFREP API.
     /// </summary>
     /// <typeparam name="T">The type of the flag value.</typeparam>
@@ -19,4 +24,11 @@ internal interface IOfrepClient : IDisposable
     /// <returns>The evaluated flag response.</returns>
     Task<OfrepResponse<T>> EvaluateFlag<T>(string flagKey, T defaultValue, EvaluationContext? context,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Starts to look for event streams in the background and connects to the ones the server advertises.
+    /// Failures don't affect flag evaluation.
+    /// </summary>
+    /// <param name="context">The evaluation context.</param>
+    void StartEventStreams(EvaluationContext? context);
 }

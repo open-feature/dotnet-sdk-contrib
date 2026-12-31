@@ -86,6 +86,28 @@ The `OfrepOptions` class supports the following options:
 -   `BaseUrl` (required): The base URL for the OFREP API endpoint
 -   `Timeout` (optional): HTTP client timeout. The default value is 10 seconds.
 -   `Headers` (optional): Additional HTTP headers to include in requests
+-   `InactivityDelay` (optional): How long event streams stay open without a flag evaluation. The default is the delay that the server advertises, or 120 seconds.
+
+## Change Notifications
+
+If the OFREP server supports event streams, the provider emits `ProviderConfigurationChanged` when flags change:
+
+```csharp
+Api.Instance.AddHandler(ProviderEventTypes.ProviderConfigurationChanged, _ =>
+{
+    // Evaluate the flags again.
+});
+```
+
+The event is only a notification. The provider doesn't cache flags or evaluate them again.
+
+To find the event streams, the provider sends one bulk evaluation request (`POST /ofrep/v1/evaluate/flags`) in the background when it's initialized, using the initialization context. If the server doesn't advertise event streams, the provider doesn't send any more bulk evaluation requests.
+
+-   **Reconnection:** After a stream closes or fails, the provider waits for up to 30 seconds, or longer if the server sends `Retry-After`, and requests the current stream URL before it reconnects. It then emits `ProviderConfigurationChanged`, because changes can be missed while a stream is closed. The event therefore doesn't always mean that a flag changed.
+-   **Inactivity:** The provider closes the streams when no flag is evaluated for the inactivity delay. The next evaluation opens them again.
+-   **Headers:** Configured headers are sent to a stream only if it has the same origin as `BaseUrl`. Streams on other origins don't use the `HttpClient` that you configure through dependency injection, so its message handlers and proxy settings don't apply to them.
+
+Call `ShutdownAsync` or `Dispose` to close the streams.
 
 ## Environment Variable Configuration
 
