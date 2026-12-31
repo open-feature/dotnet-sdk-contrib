@@ -55,9 +55,12 @@ public interface IFlagdEvaluator
   with reason `DISABLED`. Evaluation errors are thrown as `FeatureProviderException` with the `ErrorType`
   (`FlagNotFound`, `TypeMismatch`, `ParseError`, `General`).
 - **No value.** When targeting selects no variant (no targeting, or a rule that returns `null`) and the flag has no
-  default variant, the evaluator returns the caller's default value with reason `DEFAULT` and no variant. As in the
-  Java flagd-api, the evaluator receives the default value and produces that result itself. A rule that returns `null` for a flag that has
-  a default variant resolves to that variant with reason `DEFAULT`.
+  default variant, the evaluator returns the caller's default value with no variant and reason `DEFAULT`, or the reason
+  a `resolve` rule gives. As in the Java flagd-api, the evaluator receives the default value and produces that result
+  itself. A rule that returns `null` for a flag that has a default variant resolves to that variant, with the same
+  reason.
+- **Metadata.** The result contains the flag set metadata, overridden by the flag's metadata, overridden by the
+  metadata of a `resolve` rule (which cannot override `flagSetId` or `version`).
 - Implementations must be safe for concurrent use: flags are resolved while new configurations are set.
 
 ## Using a custom evaluator with the flagd provider
