@@ -1,0 +1,51 @@
+name: Reusable / Provider TCK
+
+on:
+  workflow_call:
+
+jobs:
+  tck:
+    name: ${{ matrix.provider }}
+
+    permissions:
+      contents: read
+      packages: read # restore pulls OpenFeature.* from GitHub Packages
+
+    # One job per provider. `suites` are the names the tests give to ProviderTckOptions.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: flagsmith
+            project: OpenFeature.Contrib.Providers.Flagsmith.Tck.Test
+            suites: flagsmith-remote flagsmith-local
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # `submodules: recursive` is required: the scenarios come from the spec submodule.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet
+
+      # `dotnet test` is green when a filter or a missing `-p:TCK=true` leaves a suite out. So each
+      # suite has to show its result line. `shell: bash` turns on pipefail, which keeps the exit
+      # code of `dotnet test`.
+      - name: Run the conformance suites
+        shell: bash
+        env:
+          PROJECT: ${{ matrix.project }}
+          SUITES: ${{ matrix.suites }}
+        run: |
+          dotnet test "test/$PROJECT" -p:TCK=true --logger "console;verbosity=detailed" \
+            --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee tck.log
+          : "${SUITES:?}"
+          for suite in $SUITES; do
+            grep -F "tck [$suite]: conformance PASSED" tck.log
+          done

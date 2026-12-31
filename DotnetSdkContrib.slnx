@@ -23,6 +23,7 @@
     <Project Path="test/OpenFeature.Providers.Flagd.E2e.RpcTest/OpenFeature.Providers.Flagd.E2e.RpcTest.csproj" />
     <Project Path="test/OpenFeature.Providers.Flagd.Test/OpenFeature.Providers.Flagd.Test.csproj" />
     <Project Path="test/OpenFeature.Contrib.Providers.Flagsmith.Test/OpenFeature.Contrib.Providers.Flagsmith.Test.csproj" />
+    <Project Path="test/OpenFeature.Contrib.Providers.Flagsmith.Tck.Test/OpenFeature.Contrib.Providers.Flagsmith.Tck.Test.csproj" />
     <Project Path="test/OpenFeature.Contrib.Providers.Flipt.Test/OpenFeature.Contrib.Providers.Flipt.Test.csproj" />
     <Project Path="test/OpenFeature.Contrib.Providers.Statsig.Test/OpenFeature.Contrib.Providers.Statsig.Test.csproj" />
     <Project Path="test/OpenFeature.Providers.Ofrep.AotCompatibility/OpenFeature.Providers.Ofrep.AotCompatibility.csproj" />
