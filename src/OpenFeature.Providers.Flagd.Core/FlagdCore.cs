@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenFeature.Error;
 using OpenFeature.Model;
+using OpenFeature.Providers.Flagd.Api;
 
 namespace OpenFeature.Providers.Flagd.Core;
 
@@ -26,8 +27,11 @@ namespace OpenFeature.Providers.Flagd.Core;
 /// Instances are safe for concurrent use. Resolutions may run while <see cref="SetConfigurations"/> is applying
 /// an update; each resolution sees either the previous or the new configuration in full, never a mix of both.
 /// </para>
+/// <para>
+/// <see cref="FlagdCore"/> is the default <see cref="IFlagdEvaluator"/> of the flagd provider.
+/// </para>
 /// </remarks>
-public sealed class FlagdCore
+public sealed class FlagdCore : IFlagdEvaluator
 {
     private readonly JsonEvaluator _evaluator;
     private readonly IJsonSchemaValidator _schemaValidator;

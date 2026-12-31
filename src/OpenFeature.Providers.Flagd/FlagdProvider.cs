@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenFeature.Constant;
 using OpenFeature.Model;
+using OpenFeature.Providers.Flagd.Api;
 using OpenFeature.Providers.Flagd.Core;
 using OpenFeature.Providers.Flagd.Resolver.File;
 using OpenFeature.Providers.Flagd.Resolver.InProcess;
@@ -77,7 +78,7 @@ public sealed class FlagdProvider : FeatureProvider
 
         if (_config.ResolverType == ResolverType.IN_PROCESS)
         {
-            _resolver = new InProcessResolver(_config, CreateCore(_config));
+            _resolver = new InProcessResolver(_config, CreateEvaluator(_config));
         }
         else if (_config.ResolverType == ResolverType.FILE)
         {
@@ -87,7 +88,7 @@ public sealed class FlagdProvider : FeatureProvider
             _resolver = new FileBasedResolver(
                 _config.Logger,
                 _config.OfflineFlagSourcePath,
-                CreateCore(_config),
+                CreateEvaluator(_config),
                 _config.UseHashFileChangeDetection,
                 _config.DeadlineMs.HasValue ? TimeSpan.FromMilliseconds(_config.DeadlineMs.Value) : (TimeSpan?)null,
                 _config.OfflinePollIntervalMs.HasValue ? TimeSpan.FromMilliseconds(_config.OfflinePollIntervalMs.Value) : (TimeSpan?)null);
@@ -101,10 +102,19 @@ public sealed class FlagdProvider : FeatureProvider
         this._resolver.ProviderEvent += this.OnProviderEvent;
     }
 
-    private static FlagdCore CreateCore(FlagdConfig config) => new FlagdCore(new FlagdCoreOptions
+    private static IFlagdEvaluator CreateEvaluator(FlagdConfig config)
     {
-        Logger = config.Logger
-    });
+        if (config.EvaluatorFactory != null)
+        {
+            return config.EvaluatorFactory()
+                   ?? throw new InvalidOperationException($"{nameof(FlagdConfig.EvaluatorFactory)} returned null.");
+        }
+
+        return new FlagdCore(new FlagdCoreOptions
+        {
+            Logger = config.Logger
+        });
+    }
 
     // just for testing, internal but visible in tests
     internal FlagdProvider(Resolver.Resolver resolver)
