@@ -35,3 +35,4 @@ jobs:
             --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee tck.log
           grep -F "tck [flagd-rpc]: conformance PASSED" tck.log
           grep -F "tck [flagd-in-process]: conformance PASSED" tck.log
+          grep -F "tck [flagd-file]: conformance PASSED" tck.log

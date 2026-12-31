@@ -8,3 +8,5 @@ services:
       - 8015 # flagd in-process sync
       - 8016 # flagd OFREP
       - 8080 # control API
+    volumes:
+      - ./flags:/flags # the backend writes allFlags.json here, for flagd's file mode
