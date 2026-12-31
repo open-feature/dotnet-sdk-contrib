@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- One framework is enough: the suite tests the provider against its backend, not the runtime. -->
+    <TargetFrameworks>net9.0</TargetFrameworks>
+    <!-- Needs containers, so a normal "dotnet test" only compiles it. Run it with -p:TCK=true. -->
+    <IsTestProject Condition="'$(TCK)' != 'true'">false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpenFeature.Contrib.Providers.Flagsmith\OpenFeature.Contrib.Providers.Flagsmith.csproj" />
+    <ProjectReference Include="..\..\src\OpenFeature.Tck\OpenFeature.Tck.csproj" />
+    <None Include="tck-backend\docker-compose.yaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

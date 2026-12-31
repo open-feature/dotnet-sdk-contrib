@@ -1,0 +1,8 @@
+# Flagsmith's Edge Proxy (port 8000) with the canonical flags and the control API (port 8080):
+# https://github.com/Flagsmith/flagsmith-tck-testbed
+services:
+  backend:
+    image: ghcr.io/flagsmith/flagsmith-tck-testbed:0.6.0
+    ports:
+      - 8000
+      - 8080
