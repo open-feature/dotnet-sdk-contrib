@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Ofrep-v0.1.7...OpenFeature.Providers.Ofrep-v0.1.8) (2026-12-31)
+
+
+### 🐛 Bug Fixes
+
+* **ofrep:** report connection failures, 5xx and 429 as general errors ([#810](https://github.com/open-feature/dotnet-sdk-contrib/issues/810)) ([8efcc1b](https://github.com/open-feature/dotnet-sdk-contrib/commit/8efcc1b3eb107814746acce495434310e74251e5))
+
 ## [0.1.7](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.Ofrep-v0.1.6...OpenFeature.Providers.Ofrep-v0.1.7) (2026-10-11)
 
 
