@@ -15,24 +15,28 @@ namespace OpenFeature.Tck;
 /// </summary>
 internal static class FeatureCompiler
 {
-    internal static IReadOnlyList<Scenario> Compile(IReadOnlyDictionary<string, string> files) =>
-        files.Where(file => file.Key.StartsWith("gherkin/", StringComparison.Ordinal))
-            .OrderBy(file => file.Key, StringComparer.Ordinal)
-            .SelectMany(file => Compile(file.Key, file.Value))
-            .ToList();
-
-    private static IEnumerable<Scenario> Compile(string path, string source)
+    internal static IReadOnlyList<Scenario> Compile(IReadOnlyDictionary<string, string> files)
     {
+        // One generator for all files: the report puts them into one stream, where an id must be unique.
         var ids = new IncrementingIdGenerator();
+        return files.Where(file => file.Key.StartsWith("gherkin/", StringComparison.Ordinal))
+            .OrderBy(file => file.Key, StringComparer.Ordinal)
+            .SelectMany(file => Compile(file.Key, file.Value, ids))
+            .ToList();
+    }
+
+    private static IEnumerable<Scenario> Compile(string path, string source, IncrementingIdGenerator ids)
+    {
         using var reader = new StringReader(source);
         var document = new AstMessagesConverter(ids).ConvertGherkinDocumentToEventArgs(new Parser().Parse(reader), path);
+        var file = new Source(path, source, SourceMediaType.TEXT_X_CUCUMBER_GHERKIN_PLAIN);
         var lines = LinesById(document);
 
         foreach (var pickle in new PickleCompiler(ids).Compile(document))
         {
             var steps = pickle.Steps.Select(step => new Step(step.Text, Table(step.Argument))).ToList();
             var tags = pickle.Tags.Select(tag => tag.Name).Distinct().ToList();
-            yield return new Scenario(path, lines[pickle.AstNodeIds.Last()], pickle.Name, tags, steps);
+            yield return new Scenario(path, lines[pickle.AstNodeIds.Last()], pickle.Name, tags, steps) { Source = file, Document = document, Pickle = pickle };
         }
     }
 

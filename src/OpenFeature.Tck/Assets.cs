@@ -21,6 +21,9 @@ internal static class Assets
     /// </summary>
     internal const string ExpectedDigest = "47bd565367f60d1df83c211aa799d54c1955e17232423aee7f304004ea8df681";
 
+    /// <summary>The commit of open-feature/spec the files come from. It changes together with the digest.</summary>
+    internal const string Revision = "10b1a610ed0afe6bf0e38b441d7362f5a76cb47d";
+
     private static readonly string[] Folders = { "flags/", "gherkin/", "openapi/" };
 
     /// <summary>The embedded files by path, with <c>\n</c> line endings whatever git did to them on checkout.</summary>
@@ -52,7 +55,12 @@ internal static class Assets
             content.Write(body, 0, body.Length);
         }
 
+        return Sha256(content.ToArray());
+    }
+
+    internal static string Sha256(byte[] content)
+    {
         using var sha = SHA256.Create();
-        return string.Concat(sha.ComputeHash(content.ToArray()).Select(b => b.ToString("x2")));
+        return string.Concat(sha.ComputeHash(content).Select(b => b.ToString("x2")));
     }
 }

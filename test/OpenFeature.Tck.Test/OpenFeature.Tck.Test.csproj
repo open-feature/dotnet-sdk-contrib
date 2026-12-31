@@ -12,6 +12,9 @@
   <ItemGroup>
     <!-- Raises the SDK for these tests to 2.14.2 as well. Older versions lose the change event of the wrapped provider. -->
     <PackageReference Include="OpenFeature.Providers.MultiProvider" Version="2.14.2" />
+    <PackageReference Include="JsonSchema.Net" Version="7.3.4" />
+    <!-- A copy from open-feature/spec#425, until the spec submodule has the file. -->
+    <EmbeddedResource Include="conformance-report.schema.json" LogicalName="conformance-report.schema.json" />
   </ItemGroup>
 
 </Project>

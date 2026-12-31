@@ -127,6 +127,21 @@ grep -F "tck [my-provider]: conformance PASSED" tck.log
 
 Do not let the test tool repeat a failed run.
 
+## Write a conformance report
+
+Set `TCK_REPORT_DIR` and each suite writes two files, in the form of the specification's [report schema](https://github.com/open-feature/spec/pull/425):
+
+- `<name>.json`: provider, SDK, TCK and spec revision, how the backend was driven, the claimed capabilities, `conformance` (`passed` or `failed`) and the known deviations.
+- `<name>.ndjson`: the results as [Cucumber Messages](https://github.com/cucumber/messages), one for every scenario, skipped ones included with their reason.
+
+```sh
+TCK_REPORT_DIR="$PWD/reports" dotnet test test/MyProvider.Tck.Test
+```
+
+Use a complete path: a relative one starts at the folder the test runs in. Suites that share a directory need different names.
+
+A run in which a scenario did not run, or that gave no result, writes no report and removes an earlier one. If the report cannot be written, the run fails.
+
 ## Options
 
 | Option | Default | |
@@ -148,7 +163,7 @@ Do not let the test tool repeat a failed run.
 
 `dotnet test test/OpenFeature.Tck.Test` tests the suite. It needs no containers.
 
-The scenarios come from the `spec` submodule (`git submodule update --init spec`) and are embedded. After moving the submodule, run the tests: the message names the new digest for `Assets.cs`. A capability this library does not know gives no result until it is added to `Capability.cs`.
+The scenarios come from the `spec` submodule (`git submodule update --init spec`) and are embedded. After moving the submodule, run the tests: the messages name the new digest and commit for `Assets.cs`. A capability this library does not know gives no result until it is added to `Capability.cs`.
 
 [appendix-f]: https://github.com/open-feature/spec/blob/main/specification/appendix-f-provider-conformance.md
 [control-api]: https://github.com/open-feature/spec/blob/main/specification/assets/provider-tck/openapi/control-api.yaml

@@ -6,6 +6,8 @@
     <PackageId>OpenFeature.Tck</PackageId>
     <Description>Conformance suite for OpenFeature providers: runs the canonical scenarios of Appendix F of the OpenFeature specification, which it embeds, against a provider</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The report names it. -->
+    <Version>0.0.0-unreleased</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Not published until the maintainers agree on the name. Then: a version, version.txt and release-please. -->

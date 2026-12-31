@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using Io.Cucumber.Messages.Types;
 
 namespace OpenFeature.Tck;
 
@@ -52,4 +54,19 @@ internal sealed class Scenario
 
     /// <summary>Why it was skipped, or how it failed.</summary>
     internal string? Reason { get; set; }
+
+    /// <summary>The feature file and the compiled scenario, for the report.</summary>
+    internal Source? Source { get; set; }
+
+    internal GherkinDocument? Document { get; set; }
+
+    internal Pickle? Pickle { get; set; }
+
+    /// <summary>When it started, if it ran.</summary>
+    internal DateTime? Started { get; set; }
+
+    internal TimeSpan Took { get; set; }
+
+    /// <summary>The name of the provider, if the scenario asked for it.</summary>
+    internal string? ProviderName { get; set; }
 }

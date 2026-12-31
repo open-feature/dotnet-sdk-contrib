@@ -10,14 +10,15 @@ namespace OpenFeature.Tck;
 /// </summary>
 internal sealed class Verdict
 {
-    internal Verdict(ProviderTckOptions options, IReadOnlyList<Scenario> scenarios, string? teardownFailure)
+    internal Verdict(ProviderTckOptions options, IReadOnlyList<Scenario> scenarios, string? otherFailure)
     {
         var problems = scenarios
             .Where(s => s.Status is ScenarioStatus.Failed or ScenarioStatus.DidNotRun)
             .Select(s => $"{(s.Status == ScenarioStatus.Failed ? "failed" : "did not run")}: {s.Id}{(s.Reason == null ? string.Empty : $": {s.Reason}")}")
-            .Concat(teardownFailure == null ? Array.Empty<string>() : new[] { teardownFailure })
+            .Concat(otherFailure == null ? Array.Empty<string>() : new[] { otherFailure })
             .ToList();
         this.Passed = problems.Count == 0 && options.OnlyScenario == null;
+        this.IsReportable = otherFailure == null && options.OnlyScenario == null && scenarios.All(s => s.Status != ScenarioStatus.DidNotRun);
 
         var result = this.Passed ? "PASSED" : "FAILED";
         if (options.OnlyScenario != null)
@@ -31,6 +32,7 @@ internal sealed class Verdict
         var outdated = options.KnownDeviations
             .Where(d => d.Scenario != null && scenarios.Where(s => s.Name == d.Scenario).All(s => s.Status == ScenarioStatus.Passed))
             .ToList();
+        this.StandingDeviations = options.KnownDeviations.Except(outdated).ToList();
         var skipped = scenarios.Where(s => s.Status == ScenarioStatus.Skipped).ToList();
 
         var lines = new List<string>
@@ -42,7 +44,7 @@ internal sealed class Verdict
             $"  not claimed: {List(CapabilityTags.Claimable.Where(c => !options.Capabilities.Contains(c.Key)).Select(c => MarkMust(c.Key, c.Value)))}",
             $"  not expressible in .NET: {List(CapabilityTags.NotExpressible.Select(t => $"{t.Key} ({t.Value})"))}",
         };
-        lines.AddRange(options.KnownDeviations.Except(outdated).Select(d => $"  known deviation, {Subject(d)}: {d.Summary} ({d.Issue?.ToString() ?? "not tracked"})"));
+        lines.AddRange(this.StandingDeviations.Select(d => $"  known deviation, {Subject(d)}: {d.Summary} ({d.Issue?.ToString() ?? "not tracked"})"));
         lines.AddRange(outdated.Select(d => $"  WARNING: remove the known deviation for {Subject(d)} ({d.Summary}): the scenario passed"));
         lines.AddRange(skipped.Select(s => $"  skipped: {s.Id}: {s.Reason}"));
         lines.AddRange(problems.Select(p => $"  {p}"));
@@ -54,6 +56,12 @@ internal sealed class Verdict
     internal bool Passed { get; }
 
     internal string Text { get; }
+
+    /// <summary>Whether the scenarios say it all: each one passed, failed or was skipped by the capabilities, and nothing else went wrong.</summary>
+    internal bool IsReportable { get; }
+
+    /// <summary>The known deviations without the outdated ones.</summary>
+    internal IReadOnlyList<KnownDeviation> StandingDeviations { get; }
 
     private static string List(IEnumerable<string> entries) => string.Join(", ", entries.DefaultIfEmpty("nothing"));
 
