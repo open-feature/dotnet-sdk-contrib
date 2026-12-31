@@ -29,5 +29,6 @@
     <Project Path="test/OpenFeature.Providers.Ofrep.Test/OpenFeature.Providers.Ofrep.Test.csproj" />
     <Project Path="test/OpenFeature.Providers.GOFeatureFlag.Test/OpenFeature.Providers.GOFeatureFlag.Test.csproj" />
     <Project Path="test\OpenFeature.Providers.Unleash.Test\OpenFeature.Providers.Unleash.Test.csproj" />
+    <Project Path="test/OpenFeature.Tck.Test/OpenFeature.Tck.Test.csproj" />
   </Folder>
 </Solution>
