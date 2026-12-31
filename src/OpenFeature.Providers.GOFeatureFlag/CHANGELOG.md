@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.GOFeatureFlag-v1.5.0...OpenFeature.Providers.GOFeatureFlag-v1.5.1) (2026-12-31)
+
+
+### 🐛 Bug Fixes
+
+* **go-feature-flag:** do not emit configuration changed on first load ([#803](https://github.com/open-feature/dotnet-sdk-contrib/issues/803)) ([ab19942](https://github.com/open-feature/dotnet-sdk-contrib/commit/ab19942cf8b4b829b6765280325175331e9166ec))
+
 ## [1.5.0](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Providers.GOFeatureFlag-v1.4.0...OpenFeature.Providers.GOFeatureFlag-v1.5.0) (2026-12-14)
 
 
