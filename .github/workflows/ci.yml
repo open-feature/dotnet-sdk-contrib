@@ -9,8 +9,12 @@ on:
       - opened
       - synchronize
       - reopened
+    # 'feat/provider-tck*' is temporary, while the conformance suite is in review. This filter
+    # matches the base branch of a pull request, so without it the pull requests based on the
+    # suite branches would get no CI. See open-feature/spec#417.
     branches:
       - main
+      - 'feat/provider-tck*'
   merge_group:
   workflow_dispatch:
 

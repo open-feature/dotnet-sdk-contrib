@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- net462 only to override a vulnerable package below; everything else uses netstandard2.0. -->
+    <TargetFrameworks>netstandard2.0;net462</TargetFrameworks>
+    <PackageId>OpenFeature.Tck</PackageId>
+    <Description>Conformance suite for OpenFeature providers: runs the canonical scenarios of Appendix F of the OpenFeature specification, which it embeds, against a provider</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Not published until the maintainers agree on the name. Then: a version, version.txt and release-please. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- The spec submodule. Its release tag is pinned in .gitmodules, its content in Assets.cs. -->
+    <TckAssetsDir>$(MSBuildThisFileDirectory)..\..\spec\specification\assets\provider-tck\</TckAssetsDir>
+  </PropertyGroup>
+
+  <!-- The scenarios, the flag set and the control API are embedded, so that a provider needs no submodule. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(TckAssetsDir)gherkin\*.feature" LogicalName="gherkin/%(Filename)%(Extension)" Link="Assets\gherkin\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(TckAssetsDir)flags\*.json" LogicalName="flags/%(Filename)%(Extension)" Link="Assets\flags\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(TckAssetsDir)openapi\*.yaml" LogicalName="openapi/%(Filename)%(Extension)" Link="Assets\openapi\%(Filename)%(Extension)" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <Target Name="CheckTckAssets" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(TckAssetsDir)gherkin')" Text="The scenarios are missing. Run: git submodule update --init spec" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Gherkin" Version="43.1.0" />
+    <!-- 2.13 is the first version with isolated API instances. -->
+    <PackageReference Include="OpenFeature" Version="[2.13,3.0)" />
+    <PackageReference Include="Testcontainers" Version="4.17.0" />
+    <!-- override vulnerable transitive version from Testcontainers > SSH.NET (GHSA-jhxf-6qff-p2jg) -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net462'" />
+  </ItemGroup>
+
+  <!-- make the internal methods visible to our test project -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>$(MSBuildProjectName).Test</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>
