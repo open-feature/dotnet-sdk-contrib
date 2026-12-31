@@ -109,7 +109,7 @@ If you want to disable E2E tests, set `"E2E": "false"` or remove the setting.
 
 ### Running the provider conformance suites
 
-[OpenFeature.Tck](/src/OpenFeature.Tck/README.md) checks whether a provider conforms to the OpenFeature specification. It needs Docker, so `dotnet test` only compiles these projects. To run the suites for flagd:
+[OpenFeature.Tck](/src/OpenFeature.Tck/README.md) checks whether a provider conforms to the OpenFeature specification. It needs Docker, so `dotnet test` only compiles these projects. To run the suites for flagd (`OpenFeature.Providers.Ofrep.Tck.Test` has the one for OFREP):
 
 ```sh
 dotnet test test/OpenFeature.Providers.Flagd.Tck.Test -p:TCK=true --logger "console;verbosity=detailed"
