@@ -11,6 +11,7 @@
     <Project Path="src/OpenFeature.Providers.Ofrep/OpenFeature.Providers.Ofrep.csproj" />
     <Project Path="src/OpenFeature.Providers.GOFeatureFlag/OpenFeature.Providers.GOFeatureFlag.csproj" />
     <Project Path="src\OpenFeature.Providers.Unleash\OpenFeature.Providers.Unleash.csproj" />
+    <Project Path="src/OpenFeature.Tck/OpenFeature.Tck.csproj" />
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/OpenFeature.Providers.ConfigCat.Test/OpenFeature.Providers.ConfigCat.Test.csproj" />
