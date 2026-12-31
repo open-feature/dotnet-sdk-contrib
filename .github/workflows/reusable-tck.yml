@@ -5,11 +5,23 @@ on:
 
 jobs:
   tck:
-    name: flagd
+    name: ${{ matrix.provider }}
 
     permissions:
       contents: read
       packages: read # restore pulls OpenFeature.* from GitHub Packages
+
+    # One job per provider. `suites` are the names the tests give to ProviderTckOptions.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: flagd
+            project: OpenFeature.Providers.Flagd.Tck.Test
+            suites: flagd-rpc flagd-in-process flagd-file
+          - provider: ofrep
+            project: OpenFeature.Providers.Ofrep.Tck.Test
+            suites: ofrep
 
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -30,9 +42,13 @@ jobs:
       # code of `dotnet test`.
       - name: Run the conformance suites
         shell: bash
+        env:
+          PROJECT: ${{ matrix.project }}
+          SUITES: ${{ matrix.suites }}
         run: |
-          dotnet test test/OpenFeature.Providers.Flagd.Tck.Test -p:TCK=true --logger "console;verbosity=detailed" \
+          dotnet test "test/$PROJECT" -p:TCK=true --logger "console;verbosity=detailed" \
             --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee tck.log
-          grep -F "tck [flagd-rpc]: conformance PASSED" tck.log
-          grep -F "tck [flagd-in-process]: conformance PASSED" tck.log
-          grep -F "tck [flagd-file]: conformance PASSED" tck.log
+          : "${SUITES:?}"
+          for suite in $SUITES; do
+            grep -F "tck [$suite]: conformance PASSED" tck.log
+          done
