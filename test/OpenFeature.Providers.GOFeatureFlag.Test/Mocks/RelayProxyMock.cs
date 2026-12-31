@@ -13,6 +13,7 @@ public class RelayProxyMock
     public static readonly string mediaType = "application/json";
     public HttpRequestMessage LastRequest { get; set; }
     public int RequestCount { get; private set; }
+    private volatile string _configMode;
 
     public MockHttpMessageHandler GetRelayProxyMock(string mode)
     {
@@ -147,10 +148,16 @@ public class RelayProxyMock
                 break;
             case "CHANGE_CONFIG":
             case "CHANGE_CONFIG_LAST_MODIFIED_OLDER":
+                // registered once: UpdateConfigurationMock swaps the response, so a concurrent poll never misses the route
                 mockHttp
                     .When(path)
                     .With(this.RecordRequest)
-                    .Respond(request => GetFirstChangeConfigMessage());
+                    .Respond(request => this._configMode switch
+                    {
+                        "CHANGE_CONFIG" => GetSecondChangeConfigMessage(),
+                        "CHANGE_CONFIG_LAST_MODIFIED_OLDER" => GetOlderChangeConfigMessage(),
+                        _ => GetFirstChangeConfigMessage()
+                    });
                 break;
             case "SIMPLE_FLAG_CONFIG":
                 mockHttp.When(path).With(this.RecordRequest).Respond(request =>
@@ -209,26 +216,9 @@ public class RelayProxyMock
         }
     }
 
-    public void UpdateConfigurationMock(MockHttpMessageHandler mockHttp, string mode)
+    public void UpdateConfigurationMock(string mode)
     {
-        var path = $"{baseUrl}/v1/flag/configuration";
-        mockHttp.Clear();
-
-        switch (mode)
-        {
-            case "CHANGE_CONFIG":
-                mockHttp
-                    .When(path)
-                    .With(this.RecordRequest)
-                    .Respond(request => GetSecondChangeConfigMessage());
-                break;
-            case "CHANGE_CONFIG_LAST_MODIFIED_OLDER":
-                mockHttp
-                    .When(path)
-                    .With(this.RecordRequest)
-                    .Respond(request => GetOlderChangeConfigMessage());
-                break;
-        }
+        this._configMode = mode;
     }
 
     private static HttpResponseMessage GetFirstChangeConfigMessage()

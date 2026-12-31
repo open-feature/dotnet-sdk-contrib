@@ -67,7 +67,7 @@ public class EventPublisherTests
     [Fact]
     public async Task PublishEventsAsync_ShouldSendEvents()
     {
-        var publisher = new EventPublisher(this._apiMock, this._options);
+        var publisher = new EventPublisher(this._apiMock, this.PublishOnEveryEventOptions());
         await publisher.StartAsync();
         var eventMock = new FeatureEvent
         {
@@ -81,14 +81,7 @@ public class EventPublisherTests
             Version = "1.0.0"
         };
         publisher.AddEvent(eventMock);
-
-        // Wait for the request to be made, with a timeout to prevent hanging
-        var timeout = TimeSpan.FromSeconds(5);
-        var startTime = DateTime.UtcNow;
-        while (this._mockHttp.LastRequest == null && DateTime.UtcNow - startTime < timeout)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(50));
-        }
+        await this.WaitForRequestCountAsync(1);
 
         Assert.NotNull(this._mockHttp.LastRequest);
         Assert.NotNull(this._mockHttp.LastRequest.Content);
@@ -96,12 +89,13 @@ public class EventPublisherTests
         var want =
             "{\"meta\": {},\"events\": [{\"kind\": \"feature\",\"defaultValue\": false,\"value\": \"toto\",\"variation\": \"on\",\"version\": \"1.0.0\",\"creationDate\": 1750406145,\"contextKind\": \"user\",\"key\": \"TEST\",\"userKey\": \"642e135a-1df9-4419-a3d3-3c42e0e67509\"}]}";
         AssertUtil.JsonEqual(want, got);
+        await publisher.StopAsync();
     }
 
     [Fact]
     public async Task PublishEventsAsync_ShouldSendEventsMultipleTimes()
     {
-        var publisher = new EventPublisher(this._apiMock, this._options);
+        var publisher = new EventPublisher(this._apiMock, this.PublishOnEveryEventOptions());
         await publisher.StartAsync();
         var eventMock = new FeatureEvent
         {
@@ -115,14 +109,13 @@ public class EventPublisherTests
             Version = "1.0.0"
         };
         publisher.AddEvent(eventMock);
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await this.WaitForRequestCountAsync(1);
 
         var got = await this._mockHttp.LastRequest.Content.ReadAsStringAsync();
         var want =
             "{\"meta\": {},\"events\": [{\"kind\": \"feature\",\"defaultValue\": false,\"value\": \"toto\",\"variation\": \"on\",\"version\": \"1.0.0\",\"creationDate\": 1750406145,\"contextKind\": \"user\",\"key\": \"TEST\",\"userKey\": \"642e135a-1df9-4419-a3d3-3c42e0e67509\"}]}";
         AssertUtil.JsonEqual(want, got);
 
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
         var eventMock2 = new FeatureEvent
         {
             CreationDate = 1750406147,
@@ -135,13 +128,14 @@ public class EventPublisherTests
             Version = "1.0.0"
         };
         publisher.AddEvent(eventMock2);
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await this.WaitForRequestCountAsync(2);
         var got2 = await this._mockHttp.LastRequest.Content.ReadAsStringAsync();
         var want2 =
             "{\"meta\": {},\"events\": [{\"kind\": \"feature\",\"defaultValue\": false,\"value\": \"second value\",\"variation\": \"on\",\"version\": \"1.0.0\",\"creationDate\": 1750406147,\"contextKind\": \"user\",\"key\": \"TEST\",\"userKey\": \"642e135a-1df9-4419-a3d3-3c42e0e67509\"}]}";
         AssertUtil.JsonEqual(want2, got2);
         Assert.True(this._mockHttp.RequestCount >= 2,
             $"Expected at least 2 requests, but got {this._mockHttp.RequestCount}");
+        await publisher.StopAsync();
     }
 
     [Fact]
@@ -215,5 +209,27 @@ public class EventPublisherTests
         var want =
             "{\n  \"meta\": {},\n  \"events\": [\n    {\n      \"kind\": \"feature\",\n      \"defaultValue\": false,\n      \"value\": \"toto\",\n      \"variation\": \"on\",\n      \"version\": \"1.0.0\",\n      \"creationDate\": 1750406145,\n      \"contextKind\": \"user\",\n      \"key\": \"TEST\",\n      \"userKey\": \"642e135a-1df9-4419-a3d3-3c42e0e67509\"\n    },\n    {\n      \"kind\": \"feature\",\n      \"defaultValue\": false,\n      \"value\": \"toto\",\n      \"variation\": \"on\",\n      \"version\": \"1.0.0\",\n      \"creationDate\": 1750406147,\n      \"contextKind\": \"user\",\n      \"key\": \"TEST\",\n      \"userKey\": \"642e135a-1df9-4419-a3d3-3c42e0e67509\"\n    }\n  ]\n}";
         AssertUtil.JsonEqual(want, got);
+    }
+
+    // MaxPendingEvents = 1 publishes inside AddEvent, so the test does not wait for the flush timer
+    private GOFeatureFlagProviderOptions PublishOnEveryEventOptions() => new()
+    {
+        Endpoint = RelayProxyMock.baseUrl,
+        HttpMessageHandler = this._options.HttpMessageHandler,
+        FlushIntervalMs = TimeSpan.FromSeconds(10),
+        MaxPendingEvents = 1,
+        EvaluationType = EvaluationType.Remote
+    };
+
+    private async Task WaitForRequestCountAsync(int count)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (this._mockHttp.RequestCount < count && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
+
+        Assert.True(this._mockHttp.RequestCount >= count,
+            $"Expected at least {count} requests, but got {this._mockHttp.RequestCount}");
     }
 }

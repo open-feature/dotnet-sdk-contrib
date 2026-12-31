@@ -228,7 +228,7 @@ public sealed class OfrepProvider : FeatureProvider, IDisposable
             ErrorCodes.InvalidContext => ErrorType.InvalidContext,
             ErrorCodes.TargetingKeyMissing => ErrorType.TargetingKeyMissing,
             ErrorCodes.ProviderFatal => ErrorType.ProviderFatal,
-            ErrorCodes.General => ErrorType.General,
+            ErrorCodes.GeneralError or ErrorCodes.General => ErrorType.General,
             _ => ErrorType.None
         };
 
