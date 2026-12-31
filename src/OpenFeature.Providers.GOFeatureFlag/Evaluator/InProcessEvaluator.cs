@@ -74,6 +74,11 @@ public class InProcessEvaluator : IEvaluator
     /// </summary>
     private DateTime _lastUpdate;
 
+    /// <summary>
+    ///     True once a configuration was loaded, so the first load does not emit a configuration change event.
+    /// </summary>
+    private bool _configurationLoaded;
+
 
     /// <summary>
     ///     Constructor of the InProcessEvaluator.
@@ -331,6 +336,13 @@ public class InProcessEvaluator : IEvaluator
         this._flags = flagConfigResponse.Flags ?? new Dictionary<string, Flag>();
         this._evaluationContextEnrichment =
             flagConfigResponse.EvaluationContextEnrichment ?? new Dictionary<string, object>();
+
+        // the first load is reported as PROVIDER_READY by the SDK, only later loads are a change
+        if (!this._configurationLoaded)
+        {
+            this._configurationLoaded = true;
+            return;
+        }
 
         // send an event to the event channel to notify about the configuration change
         this._eventChannel.Writer.TryWrite(new ProviderEventPayload
