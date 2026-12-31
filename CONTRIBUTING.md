@@ -107,6 +107,16 @@ If you want to disable E2E tests, set `"E2E": "false"` or remove the setting.
 
 > **Note:** The E2E tests will be skipped if Docker is not running or if the `E2E` setting is not enabled in `appsettings.json`.
 
+### Running the provider conformance suites
+
+[OpenFeature.Tck](/src/OpenFeature.Tck/README.md) checks whether a provider conforms to the OpenFeature specification. It needs Docker, so `dotnet test` only compiles these projects. To run the suites for flagd:
+
+```sh
+dotnet test test/OpenFeature.Providers.Flagd.Tck.Test -p:TCK=true --logger "console;verbosity=detailed"
+```
+
+The output has to contain `conformance PASSED` for each suite.
+
 ## Automated Changelog
 
 Each time a release is published the changelogs will be generated automatically using [googleapis/release-please-action](https://github.com/googleapis/release-please-action). The tool will organise the changes based on the PR labels.

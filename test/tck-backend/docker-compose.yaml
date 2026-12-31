@@ -1,0 +1,10 @@
+# The backend for the provider conformance suites (OpenFeature.Tck), started by the suite itself.
+# Keep this folder small: Testcontainers copies all of it into a container.
+services:
+  backend:
+    image: ghcr.io/open-feature/flagd-testbed:v4.0.0-beta.5
+    ports:
+      - 8013 # flagd RPC
+      - 8015 # flagd in-process sync
+      - 8016 # flagd OFREP
+      - 8080 # control API
