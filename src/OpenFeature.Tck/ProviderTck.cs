@@ -132,7 +132,11 @@ public static class ProviderTck
             }
 
             var becameReady = await RunScenarioAsync(options, scenario).ConfigureAwait(false);
-            failuresToGetReady = becameReady switch { true => 0, false => failuresToGetReady + 1, null => failuresToGetReady };
+            if (becameReady != null)
+            {
+                failuresToGetReady = becameReady == true ? 0 : failuresToGetReady + 1;
+            }
+
             output($"tck [{options.Name}]: {(scenario.Status == ScenarioStatus.Passed ? "passed" : "FAILED")} {scenario.Id}");
         }
     }
@@ -162,6 +166,7 @@ public static class ProviderTck
             }
             catch (Exception e)
             {
+                // Whatever a provider throws is a failure of its scenario, and must not end the run.
                 failures.Add(e.Message);
             }
         }

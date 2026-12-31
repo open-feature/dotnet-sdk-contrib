@@ -3,12 +3,24 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenFeature.Providers.MultiProvider;
+using OpenFeature.Providers.MultiProvider.Models;
 using Xunit;
 
 namespace OpenFeature.Tck.Test;
 
 public class PassingRunTest
 {
+    /// <summary>
+    /// What the in-memory provider supports. It has no initialization and no connection, so it cannot claim anything
+    /// about them, and it does not convert numbers.
+    /// </summary>
+    private static readonly Capability[] InMemoryClaims =
+    {
+        Capability.Events, Capability.ConfigurationChange, Capability.Object, Capability.Variants, Capability.DisabledFlags,
+        Capability.Targeting, Capability.StandardReasons, Capability.StringTyping, Capability.FullyTypedValues,
+    };
+
     /// <summary>The in-memory provider of the SDK, tested as an adopter would.</summary>
     [Fact]
     public void InMemoryProviderConforms()
@@ -19,11 +31,7 @@ public class PassingRunTest
         ProviderTck.Run(
             new ProviderTckOptions("in-memory", control, control.CreateProvider)
             {
-                Capabilities = new[]
-                {
-                    Capability.Events, Capability.ConfigurationChange, Capability.Object, Capability.Variants, Capability.DisabledFlags,
-                    Capability.Targeting, Capability.StandardReasons, Capability.StringTyping, Capability.FullyTypedValues,
-                },
+                Capabilities = InMemoryClaims,
             },
             lines.Add);
 
@@ -44,6 +52,25 @@ public class PassingRunTest
         Assert.Contains("gherkin/events.feature", lines.Last());
         Assert.Contains("Losing the backend makes the provider stale, regaining it makes it ready again: not claimed: @stale", lines.Last());
         Assert.Contains("not expressible in .NET: @large-integers: an integer has 32 bits in the .NET SDK", lines.Last());
+    }
+
+    /// <summary>
+    /// The multi-provider of the SDK around one in-memory provider. The child passes with the same claims on its own, so
+    /// the wrapper has to lose nothing: no event, variant, reason or error code, and not the evaluation context.
+    /// </summary>
+    [Fact]
+    public void MultiProviderWithOneChildConforms()
+    {
+        var control = new InMemoryControl();
+        var options = new ProviderTckOptions("multi-provider", control, () => new MultiProvider(new[] { new ProviderEntry(control.CreateProvider()) }))
+        {
+            Capabilities = InMemoryClaims,
+        };
+
+        var (passed, text) = Suite.Run(options);
+
+        Assert.True(passed, text);
+        Suite.AssertContains("  54 passed, 0 failed, 11 skipped, 0 did not run", text);
     }
 
     [Fact]

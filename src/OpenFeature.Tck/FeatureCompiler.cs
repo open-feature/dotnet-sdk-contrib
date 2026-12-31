@@ -24,7 +24,8 @@ internal static class FeatureCompiler
     private static IEnumerable<Scenario> Compile(string path, string source)
     {
         var ids = new IncrementingIdGenerator();
-        var document = new AstMessagesConverter(ids).ConvertGherkinDocumentToEventArgs(new Parser().Parse(new StringReader(source)), path);
+        using var reader = new StringReader(source);
+        var document = new AstMessagesConverter(ids).ConvertGherkinDocumentToEventArgs(new Parser().Parse(reader), path);
         var lines = LinesById(document);
 
         foreach (var pickle in new PickleCompiler(ids).Compile(document))

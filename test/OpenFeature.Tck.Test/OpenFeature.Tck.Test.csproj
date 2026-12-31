@@ -9,4 +9,9 @@
     <ProjectReference Include="..\..\src\OpenFeature.Tck\OpenFeature.Tck.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Raises the SDK for these tests to 2.14.2 as well. Older versions lose the change event of the wrapped provider. -->
+    <PackageReference Include="OpenFeature.Providers.MultiProvider" Version="2.14.2" />
+  </ItemGroup>
+
 </Project>
