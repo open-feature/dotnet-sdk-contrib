@@ -19,6 +19,11 @@ public sealed class KnownDeviation
             throw new ArgumentException("A known deviation has to say what is wrong.", nameof(summary));
         }
 
+        if (issue != null && (!issue.IsAbsoluteUri || issue.IsFile))
+        {
+            throw new ArgumentException("The issue has to be a complete address, and not the one of a file.", nameof(issue));
+        }
+
         this.Capability = capability;
         this.Scenario = scenario;
         this.Summary = summary;

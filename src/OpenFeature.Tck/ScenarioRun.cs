@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using OpenFeature.Constant;
@@ -79,6 +77,9 @@ internal sealed class ScenarioRun
 
     /// <summary>Whether backend and provider got ready. Null as long as the scenario did not ask for it.</summary>
     internal bool? BecameReady { get; private set; }
+
+    /// <summary>The name of the provider, from the one scenario that asks for it.</summary>
+    internal string? ProviderName { get; private set; }
 
     /// <summary>Prepares the backend and runs the steps. The first one that fails ends the scenario.</summary>
     internal async Task RunAsync(Scenario scenario)
@@ -201,7 +202,11 @@ internal sealed class ScenarioRun
         return Check(took <= limit, $"the shutdown took {took.TotalMilliseconds:0} ms");
     }
 
-    private Task ProviderHasName() => Check(!string.IsNullOrWhiteSpace(this.Provider.GetMetadata()?.Name), "the name is empty");
+    private Task ProviderHasName()
+    {
+        this.ProviderName = this.Provider.GetMetadata()?.Name;
+        return Check(!string.IsNullOrWhiteSpace(this.ProviderName), "the name is empty");
+    }
 
     private Task UseFlag(string type, string key, string defaultValue)
     {
@@ -356,9 +361,8 @@ internal sealed class ScenarioRun
             ErrorMessage = details.ErrorMessage,
         };
 
-        // The SDK keeps the code of the specification in the description of the enum member.
         private static string CodeOf(ErrorType error) => error == ErrorType.None
             ? string.Empty
-            : typeof(ErrorType).GetField(error.ToString())?.GetCustomAttribute<DescriptionAttribute>()?.Description ?? error.ToString();
+            : EnumText.Of(error);
     }
 }

@@ -160,6 +160,12 @@ public class NoResultTest
     public void DeviationHasToSayWhatIsWrong() =>
         Assert.Throws<ArgumentException>(() => KnownDeviation.ForCapability(Capability.Object, " "));
 
+    [Theory]
+    [InlineData("issues/1")]
+    [InlineData("file:///home/me/issue.md")]
+    public void DeviationNeedsACompleteAddress(string issue) =>
+        Assert.Throws<ArgumentException>(() => KnownDeviation.ForCapability(Capability.Object, "broken", new Uri(issue, UriKind.RelativeOrAbsolute)));
+
     [Fact]
     public void OutdatedDeviationIsAWarning()
     {

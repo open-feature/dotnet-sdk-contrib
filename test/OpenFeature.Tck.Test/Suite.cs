@@ -39,12 +39,12 @@ internal static class Suite
 
     /// <summary>Runs the suite.</summary>
     /// <returns>Whether it passed, and the text of the result.</returns>
-    internal static (bool Passed, string Text) Run(ProviderTckOptions options, IReadOnlyDictionary<string, string>? assets = null)
+    internal static (bool Passed, string Text) Run(ProviderTckOptions options, IReadOnlyDictionary<string, string>? assets = null, string? reportDirectory = null)
     {
         var lines = new List<string>();
         try
         {
-            ProviderTck.RunWith(assets ?? Assets.Read(), options, lines.Add);
+            ProviderTck.RunWith(assets ?? Assets.Read(), options, lines.Add, reportDirectory);
             return (true, lines.Last());
         }
         catch (ProviderTckException e)

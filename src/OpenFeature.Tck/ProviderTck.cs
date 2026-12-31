@@ -32,19 +32,22 @@ public static class ProviderTck
     /// <param name="options">The provider, its backend and what it claims.</param>
     /// <param name="output">Where to write the lines of the output. The console by default.</param>
     /// <exception cref="ProviderTckException">The run failed or gave no result.</exception>
-    public static void Run(ProviderTckOptions options, Action<string>? output = null) => RunWith(Assets.Read(), options, output);
+    public static void Run(ProviderTckOptions options, Action<string>? output = null) =>
+        RunWith(Assets.Read(), options, output, Environment.GetEnvironmentVariable(ConformanceReport.DirectoryVariable));
 
     // On the thread pool, so that the synchronization context of a test framework cannot block the run.
-    internal static void RunWith(IReadOnlyDictionary<string, string> assets, ProviderTckOptions options, Action<string>? output) =>
-        Task.Run(() => RunAsync(assets, options ?? throw new ArgumentNullException(nameof(options)), output ?? Console.WriteLine)).GetAwaiter().GetResult();
+    internal static void RunWith(IReadOnlyDictionary<string, string> assets, ProviderTckOptions options, Action<string>? output, string? reportDirectory = null) =>
+        Task.Run(() => RunAsync(assets, options ?? throw new ArgumentNullException(nameof(options)), output ?? Console.WriteLine, reportDirectory)).GetAwaiter().GetResult();
 
-    private static async Task RunAsync(IReadOnlyDictionary<string, string> assets, ProviderTckOptions options, Action<string> output)
+    private static async Task RunAsync(IReadOnlyDictionary<string, string> assets, ProviderTckOptions options, Action<string> output, string? reportDirectory)
     {
         IReadOnlyList<Scenario> scenarios;
+        var report = string.IsNullOrWhiteSpace(reportDirectory) ? null : new ConformanceReport(reportDirectory!, options.Name);
         string? teardownFailure = null;
         var stack = options.Control as ComposeControl;
         try
         {
+            report?.Remove();
             var digest = Assets.Digest(assets);
             if (digest != Assets.ExpectedDigest)
             {
@@ -72,7 +75,35 @@ public static class ProviderTck
         }
 
         var verdict = new Verdict(options, scenarios, teardownFailure);
-        output(verdict.Text);
+        string? written = null;
+        if (report != null && verdict.IsReportable)
+        {
+            try
+            {
+                written = report.Write(options, scenarios, verdict);
+            }
+            catch (Exception e)
+            {
+                verdict = new Verdict(options, scenarios, $"writing the report failed: {e.Message}");
+            }
+        }
+
+        try
+        {
+            if (written != null)
+            {
+                output($"tck [{options.Name}]: report written to {written}");
+            }
+
+            output(verdict.Text);
+        }
+        catch
+        {
+            // The caller's output threw, so the test fails, and no report may say otherwise.
+            report?.Remove();
+            throw;
+        }
+
         if (!verdict.Passed)
         {
             throw new ProviderTckException(verdict.Text);
@@ -157,6 +188,8 @@ public static class ProviderTck
     private static async Task<bool?> RunScenarioAsync(ProviderTckOptions options, Scenario scenario)
     {
         var run = new ScenarioRun(options);
+        scenario.Started = DateTime.UtcNow;
+        var watch = Stopwatch.StartNew();
         var failures = new List<string>();
         foreach (var part in new Func<Task>[] { () => run.RunAsync(scenario), run.EndAsync })
         {
@@ -171,6 +204,8 @@ public static class ProviderTck
             }
         }
 
+        scenario.Took = watch.Elapsed;
+        scenario.ProviderName = run.ProviderName;
         scenario.Status = failures.Count == 0 ? ScenarioStatus.Passed : ScenarioStatus.Failed;
         scenario.Reason = failures.Count == 0 ? null : string.Join("; ", failures);
         return run.BecameReady;
