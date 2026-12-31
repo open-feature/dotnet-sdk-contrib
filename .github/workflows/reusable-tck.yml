@@ -1,0 +1,38 @@
+name: Reusable / Provider TCK
+
+on:
+  workflow_call:
+
+jobs:
+  tck:
+    name: flagd
+
+    permissions:
+      contents: read
+      packages: read # restore pulls OpenFeature.* from GitHub Packages
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # `submodules: recursive` is required: the scenarios come from the spec submodule.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet
+
+      # `dotnet test` is green when a filter or a missing `-p:TCK=true` leaves a suite out. So each
+      # suite has to show its result line. `shell: bash` turns on pipefail, which keeps the exit
+      # code of `dotnet test`.
+      - name: Run the conformance suites
+        shell: bash
+        run: |
+          dotnet test test/OpenFeature.Providers.Flagd.Tck.Test -p:TCK=true --logger "console;verbosity=detailed" \
+            --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true | tee tck.log
+          grep -F "tck [flagd-rpc]: conformance PASSED" tck.log
+          grep -F "tck [flagd-in-process]: conformance PASSED" tck.log
+          grep -F "tck [flagd-file]: conformance PASSED" tck.log

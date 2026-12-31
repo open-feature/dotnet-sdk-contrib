@@ -54,6 +54,14 @@ jobs:
       packages: read
     uses: ./.github/workflows/reusable-e2e.yml
 
+  # Not in the `needs` of ci-gate yet, so a failure is visible but does not block a merge.
+  tck:
+    name: Provider TCK
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/reusable-tck.yml
+
   packaging:
     name: Packaging
     needs: build
