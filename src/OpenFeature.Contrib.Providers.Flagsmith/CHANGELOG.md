@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Contrib.Providers.Flagsmith-v0.3.1...OpenFeature.Contrib.Providers.Flagsmith-v0.3.2) (2026-12-31)
+
+
+### 🐛 Bug Fixes
+
+* **flagsmith:** do not send the targeting key as an identity trait ([#737](https://github.com/open-feature/dotnet-sdk-contrib/issues/737)) ([9b18631](https://github.com/open-feature/dotnet-sdk-contrib/commit/9b18631809be757dcc2e3265ffbe3c50b09633ca))
+
 ## [0.3.1](https://github.com/open-feature/dotnet-sdk-contrib/compare/OpenFeature.Contrib.Providers.Flagsmith-v0.3.0...OpenFeature.Contrib.Providers.Flagsmith-v0.3.1) (2026-09-04)
 
 
