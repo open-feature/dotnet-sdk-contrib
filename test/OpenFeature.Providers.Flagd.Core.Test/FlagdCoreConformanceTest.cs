@@ -23,19 +23,19 @@ public class FlagdCoreConformanceTest
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> KnownDivergences = new Dictionary<string, string>
     {
-        ["fractional.feature:171 Fractional operator with nested var that is not a valid variant name returns a general error"] =
+        ["fractional.feature:178 Fractional operator with nested var that is not a valid variant name returns a general error"] =
             "a fractional bucket whose variant evaluates to \"\" resolves to the default variant instead of a GENERAL error",
-        ["fractional.feature:245 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
+        ["fractional.feature:252 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
             "fractional weights computed by a JsonLogic expression are rejected with PARSE_ERROR",
-        ["fractional.feature:246 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
+        ["fractional.feature:253 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
             "fractional weights computed by a JsonLogic expression are rejected with PARSE_ERROR",
-        ["fractional.feature:247 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
+        ["fractional.feature:254 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
             "fractional weights computed by a JsonLogic expression are rejected with PARSE_ERROR",
-        ["fractional.feature:248 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
+        ["fractional.feature:255 Fractional operator with weights computed by arithmetic at the edges of a rollout window"] =
             "fractional weights computed by a JsonLogic expression are rejected with PARSE_ERROR",
-        ["fractional.feature:279 Fractional operator clamps a computed negative weight to zero"] =
+        ["fractional.feature:286 Fractional operator clamps a computed negative weight to zero"] =
             "fractional weights computed by a JsonLogic expression are rejected with PARSE_ERROR",
-        ["fractional.feature:290 Fractional operator with every computed weight negative falls back to default variant"] =
+        ["fractional.feature:297 Fractional operator with every computed weight negative falls back to default variant"] =
             "fractional weights computed by a JsonLogic expression are rejected with PARSE_ERROR",
     };
 

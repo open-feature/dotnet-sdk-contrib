@@ -38,4 +38,4 @@
 [submodule "src/OpenFeature.Providers.Flagd.Api.Testkit/flagd-testbed"]
 	path = src/OpenFeature.Providers.Flagd.Api.Testkit/flagd-testbed
 	url = https://github.com/open-feature/flagd-testbed.git
-	branch = v4.0.0-beta.3
+	branch = v4.0.0-beta.5
