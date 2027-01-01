@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using OpenFeature.Constant;
 using OpenFeature.Model;
@@ -142,6 +143,7 @@ public sealed class FlagdProvider : FeatureProvider
     internal EvaluationContext _enrichedContext = EvaluationContext.Empty;
 
     private bool _connected;
+    private bool _reconnecting;
 
     internal void OnProviderEvent(object _, FlagdProviderEvent payload)
     {
@@ -151,25 +153,19 @@ public sealed class FlagdProvider : FeatureProvider
                 {
                     this.UpdateEnrichedContext(payload);
 
-                    if (this._connected)
+                    if (!this._connected)
                     {
-                        this.EventChannel.Writer.TryWrite(new ProviderEventPayload
-                        {
-                            Type = ProviderEventTypes.ProviderConfigurationChanged,
-                            ProviderName = this._providerMetadata.Name,
-                            FlagsChanged = new List<string>(payload.FlagsChanged)
-                        });
+                        _ = this.PublishEventAsync(ProviderEventTypes.ProviderReady);
+                        this._connected = true;
 
-                        break;
+                        // The first configuration isn't a change. The first one after an outage can be.
+                        if (!this._reconnecting || payload.FlagsChanged.Count == 0)
+                        {
+                            break;
+                        }
                     }
 
-                    this.EventChannel.Writer.TryWrite(new ProviderEventPayload
-                    {
-                        Type = ProviderEventTypes.ProviderReady,
-                        ProviderName = this._providerMetadata.Name
-                    });
-
-                    this._connected = true;
+                    _ = this.PublishEventAsync(ProviderEventTypes.ProviderConfigurationChanged, new List<string>(payload.FlagsChanged));
 
                     break;
                 }
@@ -178,12 +174,7 @@ public sealed class FlagdProvider : FeatureProvider
                 {
                     this.UpdateEnrichedContext(payload);
 
-                    this.EventChannel.Writer.TryWrite(new ProviderEventPayload
-                    {
-                        Type = ProviderEventTypes.ProviderReady,
-                        ProviderName = this._providerMetadata.Name
-                    });
-
+                    _ = this.PublishEventAsync(ProviderEventTypes.ProviderReady);
                     this._connected = true;
 
                     break;
@@ -191,17 +182,35 @@ public sealed class FlagdProvider : FeatureProvider
 
             case ProviderEventTypes.ProviderError:
                 {
-                    this.EventChannel.Writer.TryWrite(new ProviderEventPayload
-                    {
-                        Type = ProviderEventTypes.ProviderError,
-                        ProviderName = this._providerMetadata.Name
-                    });
+                    _ = this.PublishEventAsync(ProviderEventTypes.ProviderError);
+
+                    // The next configuration makes the provider ready again.
+                    this._reconnecting = this._reconnecting || this._connected;
+                    this._connected = false;
 
                     break;
                 }
 
             default:
                 break;
+        }
+    }
+
+    private async Task PublishEventAsync(ProviderEventTypes type, List<string> flagsChanged = null)
+    {
+        try
+        {
+            // The channel holds a single event, so TryWrite would drop the second of two events in a row.
+            await this.EventChannel.Writer.WriteAsync(new ProviderEventPayload
+            {
+                Type = type,
+                ProviderName = this._providerMetadata.Name,
+                FlagsChanged = flagsChanged
+            }).ConfigureAwait(false);
+        }
+        catch (ChannelClosedException)
+        {
+            // The SDK closes the channel when it replaces the provider.
         }
     }
 
