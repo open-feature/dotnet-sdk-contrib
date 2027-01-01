@@ -949,6 +949,33 @@ public class UnitTestFlagdProvider
         Assert.Equal(flagsChanged2, providerEvent.FlagsChanged);
     }
 
+    [Theory]
+    [InlineData(new string[0], new[] { ProviderEventTypes.ProviderReady })]
+    [InlineData(new[] { "flag1" }, new[] { ProviderEventTypes.ProviderReady, ProviderEventTypes.ProviderConfigurationChanged })]
+    public void OnProviderEvent_WithConfigChangedAfterError_PublishesProviderReadyEventToEventChannel(string[] flagsChanged, ProviderEventTypes[] expected)
+    {
+        // Arrange
+        var resolver = Substitute.For<Flagd.Resolver.Resolver>();
+        var flagdProvider = new FlagdProvider(resolver);
+        var channel = flagdProvider.GetEventChannel();
+
+        flagdProvider.OnProviderEvent(null, new FlagdProviderEvent(ProviderEventTypes.ProviderConfigurationChanged, new List<string>() { "flag1" }, Structure.Empty));
+        flagdProvider.OnProviderEvent(null, new FlagdProviderEvent(ProviderEventTypes.ProviderError, new List<string>(), Structure.Empty));
+        flagdProvider.OnProviderEvent(null, new FlagdProviderEvent(ProviderEventTypes.ProviderError, new List<string>(), Structure.Empty));
+        while (channel.Reader.TryRead(out var _)) { } // clear the events up to the reconnect
+
+        // Act
+        flagdProvider.OnProviderEvent(null, new FlagdProviderEvent(ProviderEventTypes.ProviderConfigurationChanged, new List<string>(flagsChanged), Structure.Empty));
+
+        // Assert
+        var published = new List<ProviderEventTypes>();
+        while (channel.Reader.TryRead(out var item))
+        {
+            published.Add(((ProviderEventPayload)item).Type);
+        }
+        Assert.Equal(expected, published);
+    }
+
     [Fact]
     public Task OnProviderEvent_WhenProviderErrors_PublishesProviderErrorEventToEventChannel()
     {
